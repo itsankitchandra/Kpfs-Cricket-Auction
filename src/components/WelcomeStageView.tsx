@@ -177,8 +177,8 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
       return;
     }
     setIntroPhase('cricket_intro');
-    const holdMs = Math.round(2300 / Math.max(0.75, Math.min(1.4, speed * 0.4 + 0.6)));
-    const fadeDurationMs = 1150;
+    const holdMs = Math.round(2200 / Math.max(0.75, Math.min(1.4, speed * 0.4 + 0.6)));
+    const fadeDurationMs = 960;
     const t1 = window.setTimeout(() => setIntroPhase('crossfading'), holdMs);
     const t2 = window.setTimeout(() => setIntroPhase('live_playground'), holdMs + fadeDurationMs);
     return () => {
@@ -1025,6 +1025,7 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
             speed={speed}
             isPreview={isPreview}
             isActive={introPhase !== 'cricket_intro'}
+            onEnterStage={onEnterStage}
           />
         </div>
 

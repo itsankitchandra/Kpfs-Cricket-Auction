@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { Player } from '../types/auction';
 import { useTheme } from '../context/ThemeContext';
 import {
@@ -20,6 +21,7 @@ export interface CricketPlaygroundViewProps {
   speed?: number;
   isPreview?: boolean;
   isActive?: boolean;
+  onEnterStage?: () => void;
 }
 
 // World Geometry Constants (True Circular Boundary + Authentic ICC 30-Yard Capsule)
@@ -318,8 +320,12 @@ function makeSpectator(x: number, y: number, isWalker = false): Spectator {
   };
 }
 
-function buildAudienceRing(maxAudience: number): { audience: Spectator[]; walkers: Spectator[] } {
-  const audience: Spectator[] = [];
+function buildAudienceRing(maxAudience: number): {
+  staticCrowd: Spectator[];
+  audience: Spectator[];
+  walkers: Spectator[];
+} {
+  const allAudience: Spectator[] = [];
   const walkers: Spectator[] = [];
   const cellSize = 1.6;
   const cells = new Map<string, Array<[number, number]>>();
@@ -365,7 +371,7 @@ function buildAudienceRing(maxAudience: number): { audience: Spectator[]; walker
   for (const ring of frontRings) {
     const count = Math.floor((Math.PI * 2 * ring.r) / ring.step);
     const offset = Math.random() * Math.PI * 2;
-    for (let s = 0; s < count && audience.length < maxAudience; s += 1) {
+    for (let s = 0; s < count && allAudience.length < maxAudience; s += 1) {
       if (Math.random() < ring.skip) continue;
       const ang = offset + (s / count) * Math.PI * 2 + (Math.random() - 0.5) * (0.65 / ring.r);
       const rad = ring.r + (Math.random() - 0.5) * ring.jitterR;
@@ -373,30 +379,30 @@ function buildAudienceRing(maxAudience: number): { audience: Spectator[]; walker
       const py = Math.sin(ang) * rad;
       if (canPlace(px, py, ring.minD)) {
         insertCell(px, py);
-        audience.push(makeSpectator(px, py, false));
+        allAudience.push(makeSpectator(px, py, false));
       }
     }
   }
 
   const clusterCap = Math.round(maxAudience * 0.76);
-  for (let c = 0; c < 150 && audience.length < clusterCap; c += 1) {
+  for (let c = 0; c < 150 && allAudience.length < clusterCap; c += 1) {
     const ang = Math.random() * Math.PI * 2;
     const rad = CROWD_INNER_R + 5.5 + Math.pow(Math.random(), 1.38) * (CROWD_OUTER_R - CROWD_INNER_R - 6.5);
     const gx = Math.cos(ang) * rad;
     const gy = Math.sin(ang) * rad;
     const groupSize = 4 + Math.floor(Math.random() * 6);
-    for (let m = 0; m < groupSize && audience.length < maxAudience; m += 1) {
+    for (let m = 0; m < groupSize && allAudience.length < maxAudience; m += 1) {
       const px = gx + (Math.random() - 0.5) * 4.6;
       const py = gy + (Math.random() - 0.5) * 4.6;
       if (canPlace(px, py, 1.02 + Math.random() * 0.16)) {
         insertCell(px, py);
-        audience.push(makeSpectator(px, py, false));
+        allAudience.push(makeSpectator(px, py, false));
       }
     }
   }
 
   const attemptCap = maxAudience < 1500 ? 4500 : 12000;
-  for (let attempt = 0; attempt < attemptCap && audience.length < maxAudience; attempt += 1) {
+  for (let attempt = 0; attempt < attemptCap && allAudience.length < maxAudience; attempt += 1) {
     const ang = Math.random() * Math.PI * 2;
     const densityWave = 0.74 + 0.26 * Math.sin(ang * 5 + 0.7) * Math.cos(ang * 3 - 0.6);
     if (Math.random() > densityWave + 0.2) continue;
@@ -408,20 +414,33 @@ function buildAudienceRing(maxAudience: number): { audience: Spectator[]; walker
     const minDist = rad < CROWD_INNER_R + 18 ? 1.04 + Math.random() * 0.16 : 1.18 + Math.random() * 0.3;
     if (canPlace(px, py, minDist)) {
       insertCell(px, py);
-      audience.push(makeSpectator(px, py, false));
+      allAudience.push(makeSpectator(px, py, false));
     }
   }
 
-  audience.sort((a, b) => b.r - a.r);
+  allAudience.sort((a, b) => b.r - a.r);
 
-  const walkerCount = maxAudience < 1500 ? 10 : 18;
+  // Split into GPU-cached static crowd (~90%) and live reactive foreground crowd (~220 fans)
+  const dynamicTarget = maxAudience < 1500 ? 75 : 220;
+  const staticCrowd: Spectator[] = [];
+  const audience: Spectator[] = [];
+  const stride = Math.max(1, Math.floor(allAudience.length / dynamicTarget));
+  for (let i = 0; i < allAudience.length; i += 1) {
+    if (audience.length < dynamicTarget && i % stride === 0) {
+      audience.push(allAudience[i]);
+    } else {
+      staticCrowd.push(allAudience[i]);
+    }
+  }
+
+  const walkerCount = maxAudience < 1500 ? 8 : 16;
   for (let w = 0; w < walkerCount; w += 1) {
     const ang = (w / walkerCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.32;
     const rad = CROWD_INNER_R + 7.5 + Math.random() * 19.0;
     walkers.push(makeSpectator(Math.cos(ang) * rad, Math.sin(ang) * rad, true));
   }
 
-  return { audience, walkers };
+  return { staticCrowd, audience, walkers };
 }
 
 export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
@@ -430,6 +449,7 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
   speed = 1.0,
   isPreview = false,
   isActive = true,
+  onEnterStage,
 }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
@@ -563,7 +583,7 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
       if (camSwellTimerRef.current) window.clearTimeout(camSwellTimerRef.current);
       camSwellTimerRef.current = window.setTimeout(() => {
         thumb.classList.remove('is-gliding');
-      }, 260);
+      }, 150);
     }
     lastCamRef.current = cameraRef.current;
   };
@@ -1099,7 +1119,73 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
       })),
     };
 
-    const { audience, walkers: audienceWalkers } = buildAudienceRing(isPreview ? 950 : 3200);
+    const { staticCrowd, audience, walkers: audienceWalkers } = buildAudienceRing(
+      isPreview ? 750 : 2500
+    );
+
+    const buildStaticCrowdBitmap = (dark: boolean): HTMLCanvasElement | null => {
+      const size = isPreview ? 768 : 1536;
+      const bmp = document.createElement('canvas');
+      bmp.width = size;
+      bmp.height = size;
+      const bctx = bmp.getContext('2d');
+      if (!bctx) return null;
+      const worldSpan = CROWD_OUTER_R * 2;
+      const pxPerM = size / worldSpan;
+
+      for (let i = 0; i < staticCrowd.length; i += 1) {
+        const sp = staticCrowd[i];
+        const px = (sp.x + CROWD_OUTER_R) * pxPerM;
+        const py = (sp.y + CROWD_OUTER_R) * pxPerM;
+        const r = Math.max(2.6, pxPerM * 0.56 * sp.scale);
+        const alpha = clamp((dark ? 0.36 : 0.42) * sp.fadeMult, 0.14, 0.7);
+        const shW = r * 1.98;
+        const shD = r * 0.94;
+
+        bctx.save();
+        bctx.globalAlpha = alpha;
+        bctx.fillStyle = dark ? 'rgba(0,0,0,0.46)' : 'rgba(8,36,20,0.36)';
+        bctx.beginPath();
+        bctx.ellipse(px + r * 0.26, py + r * 0.32, r * 0.98, r * 0.62, 0.2, 0, Math.PI * 2);
+        bctx.fill();
+
+        bctx.translate(px, py);
+        bctx.rotate(Math.PI - sp.facing);
+
+        bctx.fillStyle = sp.shirtColor;
+        bctx.beginPath();
+        bctx.ellipse(0, 0, shW * 0.5, shD * 0.5, 0, 0, Math.PI * 2);
+        bctx.fill();
+
+        if (sp.isJersey && sp.accentColor) {
+          bctx.strokeStyle = sp.accentColor;
+          bctx.lineWidth = Math.max(0.8, r * 0.16);
+          bctx.beginPath();
+          bctx.moveTo(-shW * 0.36, -r * 0.06);
+          bctx.lineTo(-shW * 0.16, -r * 0.06);
+          bctx.moveTo(shW * 0.16, -r * 0.06);
+          bctx.lineTo(shW * 0.36, -r * 0.06);
+          bctx.stroke();
+        }
+
+        const hR = r * 0.46;
+        bctx.fillStyle = sp.hasHat ? sp.hatColor : sp.hairColor;
+        bctx.beginPath();
+        bctx.arc(0, 0, hR, 0, Math.PI * 2);
+        bctx.fill();
+        if (sp.hasHat) {
+          bctx.fillStyle = 'rgba(15,23,42,0.45)';
+          bctx.beginPath();
+          bctx.ellipse(0, -hR * 0.7, hR * 0.72, hR * 0.4, 0, Math.PI, Math.PI * 2);
+          bctx.fill();
+        }
+        bctx.restore();
+      }
+      return bmp;
+    };
+
+    const crowdBitmapLight = buildStaticCrowdBitmap(false);
+    const crowdBitmapDark = buildStaticCrowdBitmap(true);
     let outcomeDeck: string[] = [];
 
     const refillOutcomeDeck = () => {
@@ -1179,7 +1265,7 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
     };
 
     const resize = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, isPreview ? 1.5 : 1.75);
       cw = Math.max(1, stage.clientWidth);
       ch = Math.max(1, stage.clientHeight);
       canvas.width = Math.floor(cw * dpr);
@@ -1758,12 +1844,12 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
       if (match.ledFlashTimer > 0) match.ledFlashTimer -= dt;
       if (match.noBallLineTimer > 0) match.noBallLineTimer -= dt;
 
-      // Camera damping + drift + shake
+      // Snappy responsive camera damping (~0.18s settle) + gentle broadcast drift + shake
       const tgt = getCameraTargets();
-      camState.scale = damp(camState.scale, tgt.scale, 5.2, dt);
-      camState.cx = damp(camState.cx, tgt.cx, 5.2, dt);
-      camState.cy = damp(camState.cy, tgt.cy, 5.2, dt);
-      camState.sy = damp(camState.sy, tgt.sy, 5.2, dt);
+      camState.scale = damp(camState.scale, tgt.scale, 16.5, dt);
+      camState.cx = damp(camState.cx, tgt.cx, 16.5, dt);
+      camState.cy = damp(camState.cy, tgt.cy, 16.5, dt);
+      camState.sy = damp(camState.sy, tgt.sy, 16.5, dt);
 
       const driftX = Math.sin(camDriftT * 0.28) * 6.5;
       const driftY = Math.cos(camDriftT * 0.21) * 4.5;
@@ -2744,7 +2830,7 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
     };
 
     const traceEllipsePath = (rx: number, ry: number, z: number, reverse = false) => {
-      const segs = 140;
+      const segs = 84;
       for (let i = 0; i <= segs; i += 1) {
         const t = reverse ? (segs - i) / segs : i / segs;
         const a = t * Math.PI * 2;
@@ -2805,7 +2891,7 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
       lineWidth = 1.35,
       dash: number[] = [6, 8]
     ) => {
-      const segs = 56;
+      const segs = 36;
       ctx.save();
       ctx.beginPath();
       for (let i = 0; i <= segs; i += 1) {
@@ -3382,12 +3468,12 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
       ctx.restore();
       ctx.restore();
 
-      const hitR = Math.max(18, r * 2.15);
-      return {
-        headX: bx,
-        headY: by - r * 1.2,
-        hitBox: { x0: bx - hitR, x1: bx + hitR, y0: by - hitR, y1: by + hitR },
-      };
+    const hitR = Math.max(22, r * 2.4);
+    return {
+      headX: bx,
+      headY: by - r * 1.2,
+      hitBox: { x0: bx - hitR, x1: bx + hitR, y0: by - hitR, y1: by + hitR },
+    };
     };
 
     const getOrCreateTagRecord = (playerId: string) => {
@@ -3415,9 +3501,16 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
       return rec;
     };
 
+    let anyTagVisible = false;
+
     const updateTagsOverlay = (anchors: Array<{ player: GroundRosterPlayer; x: number; y: number }>) => {
+      if (!hoveredPlayerId && !selectedPlayerId && !anyTagVisible) {
+        return;
+      }
       const activeIds = new Set<string>();
       let svgMarkup = '';
+      let nextAnyVisible = false;
+      const bottomMargin = isPreview ? 52 : 96;
 
       for (const a of anchors) {
         const pid = a.player.id;
@@ -3431,8 +3524,9 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
         const show = isHovered || isPinned;
 
         if (show) {
+          nextAnyVisible = true;
           const tx = clamp(a.x, 76, cw - 76);
-          const ty = clamp(a.y - 16, 36, ch - 18);
+          const ty = clamp(a.y - 16, 36, Math.max(48, ch - bottomMargin));
           const lx = `${tx.toFixed(1)}px`;
           const ly = `${ty.toFixed(1)}px`;
           if (rec.lx !== lx) {
@@ -3467,6 +3561,7 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
           tagEls.delete(pid);
         }
       }
+      anyTagVisible = nextAnyVisible;
       if (svgMarkup !== lastTagSvgMarkup) {
         tagSvg.innerHTML = svgMarkup;
         lastTagSvgMarkup = svgMarkup;
@@ -3666,7 +3761,7 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
         }
       });
 
-      // 2.5 Standing Faded Audience Ring + Outer Grass Veil
+      // 2.5 Cached Static Crowd Atlas + Live Animated Fans + Outer Grass Veil
       drawEllipseWorld(
         CROWD_INNER_R - 0.9,
         CROWD_INNER_R - 0.9,
@@ -3676,6 +3771,12 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
         0.95,
         [4, 10]
       );
+      const crowdBmp = dark ? crowdBitmapDark : crowdBitmapLight;
+      if (crowdBmp) {
+        const cTL = project(-CROWD_OUTER_R, -CROWD_OUTER_R, 0);
+        const cBR = project(CROWD_OUTER_R, CROWD_OUTER_R, 0);
+        ctx.drawImage(crowdBmp, cTL.x, cTL.y, cBR.x - cTL.x, cBR.y - cTL.y);
+      }
       for (let i = 0; i < audience.length; i += 1) drawSpectatorSprite(audience[i], dark);
       for (let i = 0; i < audienceWalkers.length; i += 1) drawSpectatorSprite(audienceWalkers[i], dark);
 
@@ -4314,32 +4415,56 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
         </div>
       )}
 
-      {/* Minimal Bottom Controls Dock: Aerial, Wide, Pitch (Apple iOS Liquid Glass) */}
+      {/* Bottom Controls Stack: Aerial/Wide/Pitch Pill + Enter Live Stage CTA */}
       <div
-        ref={camDockRef}
-        role="group"
-        aria-label="Camera View"
-        className={`playground-cam-dock absolute left-1/2 -translate-x-1/2 z-30 rounded-full flex items-center gap-0.5 ${
-          isPreview ? 'bottom-2.5 scale-90' : 'bottom-4'
+        className={`absolute left-1/2 -translate-x-1/2 z-30 flex flex-col items-center ${
+          isPreview ? 'bottom-2 gap-1.5' : 'bottom-4 gap-2'
         }`}
       >
-        <span ref={camThumbRef} className="playground-cam-thumb" aria-hidden="true" />
-        {(['aerial', 'wide', 'pitch'] as CameraMode[]).map((mode) => {
-          const active = camera === mode;
-          const label = mode === 'aerial' ? 'Aerial' : mode === 'wide' ? 'Wide' : 'Pitch';
-          return (
-            <button
-              key={mode}
-              type="button"
-              data-cam={mode}
-              aria-pressed={active}
-              onClick={() => setCamera(mode)}
-              className={`playground-cam-btn cursor-pointer ${active ? 'is-active' : ''}`}
-            >
-              {label}
-            </button>
-          );
-        })}
+        <div
+          ref={camDockRef}
+          role="group"
+          aria-label="Camera View"
+          className={`playground-cam-dock relative rounded-full flex items-center gap-0.5 ${
+            isPreview ? 'scale-90' : ''
+          }`}
+        >
+          <span ref={camThumbRef} className="playground-cam-thumb" aria-hidden="true" />
+          {(['aerial', 'wide', 'pitch'] as CameraMode[]).map((mode) => {
+            const active = camera === mode;
+            const label = mode === 'aerial' ? 'Aerial' : mode === 'wide' ? 'Wide' : 'Pitch';
+            return (
+              <button
+                key={mode}
+                type="button"
+                data-cam={mode}
+                aria-pressed={active}
+                onPointerDown={() => setCamera(mode)}
+                onClick={() => setCamera(mode)}
+                className={`playground-cam-btn cursor-pointer ${active ? 'is-active' : ''}`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onEnterStage?.()}
+          className={`welcome-cta-btn group relative overflow-hidden rounded-full text-white font-geo font-extrabold tracking-[0.14em] uppercase flex items-center gap-2 cursor-pointer shadow-lg active:scale-95 transition-transform ${
+            isPreview
+              ? 'px-4 py-1.5 text-[10px]'
+              : 'px-6 py-2.5 text-xs sm:text-[13px]'
+          }`}
+        >
+          <span className="welcome-cta-shimmer pointer-events-none" />
+          <span className="relative z-10">Enter Live Stage</span>
+          <ArrowRight
+            className="relative z-10 w-3.5 h-3.5 transition-transform duration-150 group-hover:translate-x-0.5"
+            strokeWidth={2.6}
+          />
+        </button>
       </div>
     </div>
   );
