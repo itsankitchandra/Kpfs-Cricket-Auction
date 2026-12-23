@@ -603,15 +603,21 @@ html.light .welcome-cta-btn * {
 }
 
 /* Print / Save as PDF clean enterprise report styling */
+.print-only {
+  display: none;
+}
+
 @media print {
   @page {
     size: A4 portrait;
     margin: 14mm;
   }
 
-  body {
+  body,
+  .stadium-bg {
     background: #ffffff !important;
     color: #0f172a !important;
+    min-height: 0 !important;
   }
 
   .no-print {

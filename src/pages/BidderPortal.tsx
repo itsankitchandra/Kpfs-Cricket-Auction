@@ -28,6 +28,10 @@ import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { CaptainLobbyStatusCard } from '../components/CaptainLobbyStatusCard';
+import {
+  CaptainBoughtSquadPanel,
+  CaptainPrintableSquadReport,
+} from '../components/CaptainBoughtSquadPanel';
 import { CenterCasinoRouletteStage } from '../components/CenterCasinoRouletteStage';
 import { HighestBidCenterPop } from '../components/HighestBidCenterPop';
 import { ROLE_META, formatCurrency } from '../utils/formatters';
@@ -349,7 +353,7 @@ export const BidderPortal: React.FC = () => {
   return (
     <div className="min-h-screen stadium-bg text-slate-100 flex flex-col">
       {/* Top Anonymous Bidder Header */}
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#060A14]/95 backdrop-blur-md">
+      <header className="no-print sticky top-0 z-40 border-b border-white/10 bg-[#060A14]/95 backdrop-blur-md">
         <div className="h-[2px] w-full kpfs-gradient" />
         <div className="flex w-full flex-wrap items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 py-2.5">
           <div className="flex items-center gap-3 min-w-0">
@@ -446,7 +450,7 @@ export const BidderPortal: React.FC = () => {
           const boysLeft = Math.max(0, boysTarget - boysCount);
           const girlsLeft = Math.max(0, girlsTarget - girlsCount);
           return (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="no-print grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="glass-card rounded-2xl p-3.5 border border-[#0DC0E8]/25">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Boys Bought
@@ -515,7 +519,7 @@ export const BidderPortal: React.FC = () => {
         })()}
 
         {!profile.approved && (
-          <div className="flex items-center gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/15 p-4 text-sm text-amber-200">
+          <div className="no-print flex items-center gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/15 p-4 text-sm text-amber-200">
             <ShieldAlert className="h-5 w-5 shrink-0 text-amber-400" />
             Your bidder account is pending Admin approval. Bidding controls are disabled until approved.
           </div>
@@ -523,45 +527,18 @@ export const BidderPortal: React.FC = () => {
 
         {/* My Acquired Squad Drawer/Panel */}
         {showSquad && (
-          <div className="glass-card rounded-2xl p-5">
-            <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2.5">
-              <h2 className="font-geo text-lg font-extrabold uppercase text-white">
-                My Acquired Squad ({myWonPlayers.length})
-              </h2>
-              <button
-                type="button"
-                onClick={() => setShowSquad(false)}
-                className="text-xs font-bold text-[#0DC0E8] hover:underline"
-              >
-                Hide
-              </button>
-            </div>
-            {myWonPlayers.length === 0 ? (
-              <p className="py-4 text-center text-xs text-slate-400">
-                You haven&apos;t won any players yet.
-              </p>
-            ) : (
-              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
-                {myWonPlayers.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.04] p-3"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <PlayerAvatar player={p} size="sm" />
-                      <div className="min-w-0">
-                        <div className="truncate font-bold text-xs text-white">{p.name}</div>
-                        <div className="text-[10px] text-slate-400">{p.role}</div>
-                      </div>
-                    </div>
-                    <span className="font-display text-base font-bold text-emerald-300 tabular-nums-strict">
-                      {formatCurrency(p.soldPrice ?? 0, settings.currencyLabel)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <CaptainBoughtSquadPanel
+            profile={profile}
+            settings={settings}
+            wonPlayers={myWonPlayers}
+            boysCount={boysCount}
+            girlsCount={girlsCount}
+            boysTarget={myBudgetSummary.categories.Boys.slots}
+            girlsTarget={myBudgetSummary.categories.Girls.slots}
+            reserveBalance={reserveBalance}
+            availableBalance={availableBalance}
+            onHide={() => setShowSquad(false)}
+          />
         )}
 
         {/* Default Waiting for Roulette Handler / Live Wheel Screen (with Cross button to close & browse team) */}
@@ -569,7 +546,7 @@ export const BidderPortal: React.FC = () => {
         stage.rouletteOpen ||
         ((stage.status === 'sold' || stage.status === 'unsold') && verdictReturnedToWheel) ? (
           !dismissedWaitWheel ? (
-            <div className="relative flex-1 min-h-[420px] flex items-center justify-center overflow-hidden">
+            <div className="no-print relative flex-1 min-h-[420px] flex items-center justify-center overflow-hidden">
               {/* Softly faded background */}
               {readiness && (
                 <div className="pointer-events-none select-none absolute inset-x-0 top-0 opacity-25 blur-[1.5px]">
@@ -626,41 +603,17 @@ export const BidderPortal: React.FC = () => {
                 <CaptainLobbyStatusCard readiness={readiness} realtimeOnlineIds={onlineIds} />
               )}
 
-              <div className="glass-card flex-1 flex flex-col rounded-2xl p-5">
-                <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2.5">
-                  <h2 className="font-geo text-lg font-extrabold uppercase text-white">
-                    My Acquired Squad ({myWonPlayers.length})
-                  </h2>
-                  <span className="font-mono text-xs font-bold text-emerald-300 tabular-nums-strict">
-                    Boys: {boysCount} Bought / {Math.max(0, myBudgetSummary.categories.Boys.slots - boysCount)} Left • Girls: {girlsCount} Bought / {Math.max(0, myBudgetSummary.categories.Girls.slots - girlsCount)} Left • Purse Left: {formatCurrency(myStatus.remainingPurse, settings.currencyLabel)}
-                  </span>
-                </div>
-                {myWonPlayers.length === 0 ? (
-                  <p className="py-4 text-center text-xs text-slate-400">
-                    You haven&apos;t won any players yet. The Roulette wheel will pop live once the Roulette Handler spins.
-                  </p>
-                ) : (
-                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
-                    {myWonPlayers.map((p) => (
-                      <div
-                        key={p.id}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.04] p-3"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <PlayerAvatar player={p} size="sm" />
-                          <div className="min-w-0">
-                            <div className="truncate font-bold text-xs text-white">{p.name}</div>
-                            <div className="text-[10px] text-slate-400">{p.role}</div>
-                          </div>
-                        </div>
-                        <span className="font-display text-base font-bold text-emerald-300 tabular-nums-strict">
-                          {formatCurrency(p.soldPrice ?? 0, settings.currencyLabel)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <CaptainBoughtSquadPanel
+                profile={profile}
+                settings={settings}
+                wonPlayers={myWonPlayers}
+                boysCount={boysCount}
+                girlsCount={girlsCount}
+                boysTarget={myBudgetSummary.categories.Boys.slots}
+                girlsTarget={myBudgetSummary.categories.Girls.slots}
+                reserveBalance={reserveBalance}
+                availableBalance={availableBalance}
+              />
             </div>
           )
         ) : (
@@ -670,7 +623,7 @@ export const BidderPortal: React.FC = () => {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.16 }}
-            className="glass-card relative flex-1 flex flex-col justify-center overflow-hidden rounded-3xl p-5 sm:p-7 lg:p-8 shadow-2xl"
+            className="no-print glass-card relative flex-1 flex flex-col justify-center overflow-hidden rounded-3xl p-5 sm:p-7 lg:p-8 shadow-2xl"
           >
             <HighestBidCenterPop
               status={stage.status}
@@ -1028,6 +981,19 @@ export const BidderPortal: React.FC = () => {
             </div>
           </motion.div>
         )}
+
+        {/* Dedicated Clean White A4 Print / PDF Squad Report (visible only in @media print) */}
+        <CaptainPrintableSquadReport
+          profile={profile}
+          settings={settings}
+          wonPlayers={myWonPlayers}
+          boysCount={boysCount}
+          girlsCount={girlsCount}
+          boysTarget={myBudgetSummary.categories.Boys.slots}
+          girlsTarget={myBudgetSummary.categories.Girls.slots}
+          reserveBalance={reserveBalance}
+          availableBalance={availableBalance}
+        />
       </main>
 
       {/* Captain Max Bid Limit Reached Pop-Up */}
@@ -1037,7 +1003,7 @@ export const BidderPortal: React.FC = () => {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm"
+            className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.8, y: 14 }}
