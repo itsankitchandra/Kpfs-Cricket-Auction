@@ -71,6 +71,7 @@ function mapPlayer(row: Record<string, unknown>): Player {
   return {
     id: String(row.id),
     name: String(row.name),
+    employeeId: row.employee_id ? String(row.employee_id).trim() : undefined,
     role: safeRole,
     category: row.category === 'Girls' ? 'Girls' : 'Boys',
     tier: String(row.tier ?? 'Set 1'),
@@ -252,6 +253,7 @@ function mapRegistration(row: Record<string, unknown>): PlayerRegistration {
   return {
     id: String(row.id),
     name: String(row.name ?? ''),
+    employeeId: row.employee_id ? String(row.employee_id).trim() : null,
     email: row.email ? String(row.email) : null,
     phone: row.phone ? String(row.phone) : null,
     role: (row.role as PlayerRole) ?? 'Batter',
@@ -274,9 +276,9 @@ function mapRegistration(row: Record<string, unknown>): PlayerRegistration {
 }
 
 const PLAYER_LIGHT_COLS =
-  'id, name, role, category, tier, country, base_price, matches, runs, wickets, strike_rate, economy, status, sold_to_user_id, sold_price, sold_at, created_at';
+  'id, name, employee_id, role, category, tier, country, base_price, matches, runs, wickets, strike_rate, economy, status, sold_to_user_id, sold_price, sold_at, created_at';
 const REG_LIGHT_COLS =
-  'id, name, email, phone, role, category, tier, country, matches, runs, wickets, strike_rate, economy, status, source, invite_sent_at, approved_player_id, approved_at, created_at';
+  'id, name, employee_id, email, phone, role, category, tier, country, matches, runs, wickets, strike_rate, economy, status, source, invite_sent_at, approved_player_id, approved_at, created_at';
 const PHOTO_BATCH_SIZE = 8;
 
 class SupabaseBackend implements AuctionBackendAdapter {
@@ -763,8 +765,10 @@ class SupabaseBackend implements AuctionBackendAdapter {
   }
 
   async addPlayer(player: Omit<Player, 'id' | 'status'>): Promise<void> {
+    const cleanEmpId = player.employeeId?.trim().toUpperCase() || null;
     const baseRow = {
       name: player.name,
+      employee_id: cleanEmpId,
       role: player.role,
       tier: player.tier,
       country: player.country ?? 'India',
@@ -792,6 +796,9 @@ class SupabaseBackend implements AuctionBackendAdapter {
   private buildPlayerUpdatePayload(updates: Partial<Player>): Record<string, unknown> {
     const payload: Record<string, unknown> = {};
     if (updates.name !== undefined) payload.name = updates.name;
+    if (updates.employeeId !== undefined) {
+      payload.employee_id = updates.employeeId.trim().toUpperCase() || null;
+    }
     if (updates.role !== undefined) payload.role = updates.role;
     if (updates.category !== undefined) payload.category = updates.category;
     if (updates.tier !== undefined) payload.tier = updates.tier;
@@ -874,6 +881,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
   async bulkImportPlayers(players: Omit<Player, 'id' | 'status'>[]): Promise<void> {
     const rows = players.map((p) => ({
       name: p.name,
+      employee_id: p.employeeId?.trim().toUpperCase() || null,
       role: p.role,
       tier: p.tier,
       country: p.country ?? 'India',
@@ -1472,8 +1480,9 @@ class SupabaseBackend implements AuctionBackendAdapter {
     const { error } = await client.rpc('submit_player_registration', {
       ...baseArgs,
       p_category: input.category ?? 'Boys',
+      p_employee_id: input.employeeId?.trim().toUpperCase() || null,
     });
-    if (error && /p_category|function/i.test(error.message)) {
+    if (error && /p_category|p_employee_id|function/i.test(error.message)) {
       const { error: retryErr } = await client.rpc('submit_player_registration', baseArgs);
       if (retryErr) throw new Error(retryErr.message);
       return;

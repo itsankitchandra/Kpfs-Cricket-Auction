@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowRight,
+  BadgeCheck,
   CheckCircle2,
   Copy,
   Crop,
@@ -39,6 +40,7 @@ export const PlayerRegisterPage: React.FC = () => {
   const shareablePortalUrl = `${window.location.origin}/player-registration`;
 
   const [name, setName] = useState(initialQuery.name);
+  const [employeeId, setEmployeeId] = useState('');
   const [email, setEmail] = useState(initialQuery.email);
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<PlayerRole>('Batter');
@@ -103,6 +105,7 @@ export const PlayerRegisterPage: React.FC = () => {
     try {
       await auctionBackend.registerPublicPlayer({
         name: name.trim(),
+        employeeId: employeeId.trim().toUpperCase() || undefined,
         email: email.trim().toLowerCase(),
         phone: phone.trim() || undefined,
         role,
@@ -118,6 +121,7 @@ export const PlayerRegisterPage: React.FC = () => {
       });
       setSubmittedName(name.trim());
       setName('');
+      setEmployeeId('');
       setEmail('');
       setPhone('');
       setPhotoUrl('');
@@ -322,6 +326,20 @@ export const PlayerRegisterPage: React.FC = () => {
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                        KPFS Employee ID
+                      </label>
+                      <div className="relative">
+                        <BadgeCheck className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                        <input
+                          value={employeeId}
+                          onChange={(e) => setEmployeeId(e.target.value.toUpperCase())}
+                          placeholder="e.g. KPFS-104"
+                          className="w-full rounded-xl border border-white/15 bg-slate-900 pl-9 pr-3.5 py-2.5 text-sm uppercase text-white placeholder:normal-case"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
                         Email Address *
                       </label>
                       <div className="relative">
@@ -380,7 +398,7 @@ export const PlayerRegisterPage: React.FC = () => {
                         <option value="Girls">Girls</option>
                       </select>
                     </div>
-                    <div>
+                    <div className="sm:col-span-2">
                       <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
                         Profile Photo *
                       </label>

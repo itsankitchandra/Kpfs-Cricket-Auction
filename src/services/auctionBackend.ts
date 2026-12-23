@@ -91,6 +91,7 @@ export interface ProvisionCaptainsInput {
 
 export interface PublicPlayerRegistrationInput {
   name: string;
+  employeeId?: string;
   email?: string;
   phone?: string;
   role: Player['role'];

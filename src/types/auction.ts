@@ -105,6 +105,7 @@ export interface PlayerStats {
 export interface Player {
   id: string;
   name: string;
+  employeeId?: string;
   role: PlayerRole;
   category?: PlayerCategory;
   tier: string;
@@ -219,6 +220,7 @@ export interface MyBidStatus {
 export interface PlayerRegistration {
   id: string;
   name: string;
+  employeeId?: string | null;
   email?: string | null;
   phone?: string | null;
   role: PlayerRole;

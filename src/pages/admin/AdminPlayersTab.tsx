@@ -1,6 +1,8 @@
 import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
+  BadgeCheck,
   Check,
   Copy,
   Edit3,
@@ -24,11 +26,18 @@ import {
 import { auctionBackend } from '../../services/backend';
 import { useToast } from '../../context/ToastContext';
 import { PlayerAvatar } from '../../components/PlayerAvatar';
+import { PlayerDuplicatesModal } from '../../components/PlayerDuplicatesModal';
 import {
   ROLE_META,
   compressImageFile,
   formatCurrency,
 } from '../../utils/formatters';
+import {
+  buildDuplicateLookupMap,
+  filterPlayersByQuery,
+  findDuplicatePlayerGroups,
+  normalizeEmployeeId,
+} from '../../utils/duplicatePlayers';
 
 interface AdminPlayersTabProps {
   snapshot: AdminSnapshot;
@@ -40,6 +49,7 @@ const ROLES: PlayerRole[] = ['Batter', 'Bowler', 'All-Rounder', 'Wicketkeeper', 
 interface RegistrationQueueCardProps {
   reg: PlayerRegistration;
   isSelected: boolean;
+  hasDuplicateEmpId: boolean;
   approving: boolean;
   busy: boolean;
   auctionName: string;
@@ -53,6 +63,7 @@ const RegistrationQueueCard = memo<RegistrationQueueCardProps>(
   ({
     reg,
     isSelected,
+    hasDuplicateEmpId,
     approving,
     busy,
     auctionName,
@@ -83,8 +94,19 @@ const RegistrationQueueCard = memo<RegistrationQueueCardProps>(
           size="sm"
         />
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="truncate text-xs font-extrabold text-white">{reg.name}</span>
+            {reg.employeeId && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-[#0DC0E8]/15 border border-[#0DC0E8]/35 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#0DC0E8]">
+                <BadgeCheck className="h-2.5 w-2.5" />
+                {reg.employeeId}
+              </span>
+            )}
+            {hasDuplicateEmpId && (
+              <span className="rounded bg-amber-500/20 border border-amber-500/40 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-300">
+                Dup ID
+              </span>
+            )}
             <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-300">
               {reg.source === 'invite' ? 'Invited' : 'Portal'}
             </span>
@@ -150,6 +172,7 @@ interface PlayerPoolRowProps {
   player: Player;
   winnerTeamName?: string;
   isSelected: boolean;
+  duplicateKind?: 'employee_id' | 'name';
   currencyLabel: string;
   onToggleSelect: (id: string) => void;
   onEdit: (player: Player) => void;
@@ -161,6 +184,7 @@ const PlayerPoolRow = memo<PlayerPoolRowProps>(
     player: p,
     winnerTeamName,
     isSelected,
+    duplicateKind,
     currencyLabel,
     onToggleSelect,
     onEdit,
@@ -183,7 +207,23 @@ const PlayerPoolRow = memo<PlayerPoolRowProps>(
       <td className="py-2.5 px-3">
         <div className="flex items-center gap-3">
           <PlayerAvatar player={p} size="sm" />
-          <div className="font-bold text-white">{p.name}</div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-bold text-white">{p.name}</span>
+              {duplicateKind && (
+                <span className="inline-flex items-center gap-0.5 rounded-md border border-amber-500/45 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-300">
+                  <AlertTriangle className="h-2.5 w-2.5" />
+                  {duplicateKind === 'employee_id' ? 'Dup ID' : 'Dup Name'}
+                </span>
+              )}
+            </div>
+            {p.employeeId && (
+              <div className="mt-0.5 inline-flex items-center gap-1 font-mono text-[10px] font-bold text-[#0DC0E8]">
+                <BadgeCheck className="h-3 w-3" />
+                {p.employeeId}
+              </div>
+            )}
+          </div>
         </div>
       </td>
       <td className="py-2.5 px-3">
@@ -255,6 +295,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
 
   const [showApprovalPage, setShowApprovalPage] = useState(false);
   const [regFilter, setRegFilter] = useState<'pending' | 'approved' | 'all'>('pending');
+  const [regSearch, setRegSearch] = useState('');
   const [selectedRegIds, setSelectedRegIds] = useState<string[]>([]);
   const [regBulkDeleteConfirm, setRegBulkDeleteConfirm] = useState(false);
   const [regBulkBusy, setRegBulkBusy] = useState(false);
@@ -270,10 +311,34 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
     () => registrations.filter((r) => r.status === 'pending'),
     [registrations]
   );
+  const poolEmpIds = useMemo(() => {
+    const s = new Set<string>();
+    for (const p of players) {
+      const n = normalizeEmployeeId(p.employeeId);
+      if (n) s.add(n);
+    }
+    return s;
+  }, [players]);
+  const pendingEmpIdCounts = useMemo(() => {
+    const countsMap = new Map<string, number>();
+    for (const r of pendingRegs) {
+      const n = normalizeEmployeeId(r.employeeId);
+      if (n) countsMap.set(n, (countsMap.get(n) ?? 0) + 1);
+    }
+    return countsMap;
+  }, [pendingRegs]);
   const visibleRegs = useMemo(() => {
-    if (regFilter === 'all') return registrations;
-    return registrations.filter((r) => r.status === regFilter);
-  }, [registrations, regFilter]);
+    const base = regFilter === 'all' ? registrations : registrations.filter((r) => r.status === regFilter);
+    const q = regSearch.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        (r.employeeId ? r.employeeId.toLowerCase().includes(q) : false) ||
+        (r.email ? r.email.toLowerCase().includes(q) : false) ||
+        (r.phone ? r.phone.toLowerCase().includes(q) : false)
+    );
+  }, [registrations, regFilter, regSearch]);
 
   const validSelectedRegIds = useMemo(() => {
     const existing = new Set(registrations.map((r) => r.id));
@@ -435,6 +500,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
+  const [employeeId, setEmployeeId] = useState('');
   const [role, setRole] = useState<PlayerRole>('Batter');
   const [category, setCategory] = useState<PlayerCategory>('Boys');
   const [tier, setTier] = useState('Set 1');
@@ -446,8 +512,15 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   const [strikeRate, setStrikeRate] = useState(130);
   const [economy, setEconomy] = useState(0);
   const [savingPlayer, setSavingPlayer] = useState(false);
+  const [duplicatesModalOpen, setDuplicatesModalOpen] = useState(false);
 
   const profileMap = useMemo(() => new Map(profiles.map((u) => [u.id, u])), [profiles]);
+
+  const duplicateGroups = useMemo(() => findDuplicatePlayerGroups(players), [players]);
+  const duplicateLookup = useMemo(
+    () => buildDuplicateLookupMap(duplicateGroups),
+    [duplicateGroups]
+  );
 
   const counts = useMemo(() => {
     let available = 0;
@@ -462,15 +535,11 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   }, [players]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return players.filter((p) => {
+    const queryFiltered = filterPlayersByQuery(players, search);
+    return queryFiltered.filter((p) => {
       if (statusFilter !== 'all' && p.status !== statusFilter) return false;
       if (roleFilter !== 'all' && p.role !== roleFilter) return false;
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.tier.toLowerCase().includes(q)
-      );
+      return true;
     });
   }, [players, search, statusFilter, roleFilter]);
 
@@ -568,6 +637,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   const openAdd = () => {
     setEditingId(null);
     setName('');
+    setEmployeeId('');
     setRole('Batter');
     setCategory('Boys');
     setTier('Set 1');
@@ -584,6 +654,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   const openEdit = useCallback((p: Player) => {
     setEditingId(p.id);
     setName(p.name);
+    setEmployeeId(p.employeeId ?? '');
     setRole(p.role);
     setCategory(p.category === 'Girls' ? 'Girls' : 'Boys');
     setTier(p.tier);
@@ -604,6 +675,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
     try {
       const payload = {
         name: name.trim(),
+        employeeId: employeeId.trim().toUpperCase() || undefined,
         role,
         category,
         tier: tier.trim() || 'Set 1',
@@ -804,6 +876,17 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                 </button>
               ))}
 
+              <div className="relative ml-1 min-w-[200px]">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  type="text"
+                  value={regSearch}
+                  onChange={(e) => setRegSearch(e.target.value)}
+                  placeholder="Lookup Name or Employee ID..."
+                  className="w-full rounded-xl border border-white/15 bg-slate-900/90 py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-[#0DC0E8] focus:outline-none"
+                />
+              </div>
+
               {visibleRegs.length > 0 && (
                 <button
                   type="button"
@@ -888,20 +971,28 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
             </div>
           ) : (
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {visibleRegs.map((reg) => (
-                <RegistrationQueueCard
-                  key={reg.id}
-                  reg={reg}
-                  isSelected={selectedRegSet.has(reg.id)}
-                  approving={approvingId === reg.id}
-                  busy={approvingAll || regBulkBusy}
-                  auctionName={settings.auctionName}
-                  onToggleSelect={toggleSelectReg}
-                  onApprove={handleApproveSingleReg}
-                  onReject={handleRejectSingleReg}
-                  onDelete={handleDeleteSingleReg}
-                />
-              ))}
+              {visibleRegs.map((reg) => {
+                const empNorm = normalizeEmployeeId(reg.employeeId);
+                const hasDupId = Boolean(
+                  empNorm &&
+                    (poolEmpIds.has(empNorm) || (pendingEmpIdCounts.get(empNorm) ?? 0) > 1)
+                );
+                return (
+                  <RegistrationQueueCard
+                    key={reg.id}
+                    reg={reg}
+                    isSelected={selectedRegSet.has(reg.id)}
+                    hasDuplicateEmpId={hasDupId}
+                    approving={approvingId === reg.id}
+                    busy={approvingAll || regBulkBusy}
+                    auctionName={settings.auctionName}
+                    onToggleSelect={toggleSelectReg}
+                    onApprove={handleApproveSingleReg}
+                    onReject={handleRejectSingleReg}
+                    onDelete={handleDeleteSingleReg}
+                  />
+                );
+              })}
             </div>
           )}
         </div>
@@ -947,6 +1038,23 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
               Re-Auction Unsold ({counts.unsold})
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setDuplicatesModalOpen(true)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold uppercase transition ${
+              duplicateGroups.length > 0
+                ? 'border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/10'
+            }`}
+          >
+            <AlertTriangle className="h-3.5 w-3.5" />
+            View Duplicates
+            {duplicateGroups.length > 0 && (
+              <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-black text-slate-950">
+                {duplicateGroups.length}
+              </span>
+            )}
+          </button>
           <button
             type="button"
             onClick={() => setShowApprovalPage(true)}
@@ -1050,7 +1158,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
-            placeholder="Search player name or tier..."
+            placeholder="Search player name, Employee ID, or tier..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full rounded-xl border border-white/10 bg-slate-950/70 py-2 pl-9 pr-4 text-sm text-white placeholder:text-slate-500 focus:border-[#0DC0E8] focus:outline-none"
@@ -1194,6 +1302,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                       player={p}
                       winnerTeamName={winner?.teamName}
                       isSelected={selectedSet.has(p.id)}
+                      duplicateKind={duplicateLookup.get(p.id)?.kind}
                       currencyLabel={settings.currencyLabel}
                       onToggleSelect={toggleSelectRow}
                       onEdit={openEdit}
@@ -1368,6 +1477,17 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                   />
                 </div>
                 <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                    KPFS Employee ID
+                  </label>
+                  <input
+                    value={employeeId}
+                    onChange={(e) => setEmployeeId(e.target.value.toUpperCase())}
+                    placeholder="e.g. KPFS-104"
+                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm uppercase text-white placeholder:normal-case"
+                  />
+                </div>
+                <div>
                   <label className="mb-1 block text-xs font-bold uppercase text-slate-400">Role</label>
                   <select
                     value={role}
@@ -1508,6 +1628,27 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
           </div>
         </div>
       )}
+
+      <PlayerDuplicatesModal
+        open={duplicatesModalOpen}
+        groups={duplicateGroups}
+        allPlayers={players}
+        profileMap={profileMap}
+        currencyLabel={settings.currencyLabel}
+        onClose={() => setDuplicatesModalOpen(false)}
+        onDeleteIds={async (ids) => {
+          try {
+            const pMap = new Map(players.map((p) => [p.id, p]));
+            const soldIds = ids.filter((id) => pMap.get(id)?.status === 'sold');
+            await auctionBackend.bulkDeletePlayers(ids, soldIds);
+            setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
+            await onRefresh();
+            showToast(`Deleted ${ids.length} duplicate player(s).`, 'success');
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Failed deleting duplicates.', 'error');
+          }
+        }}
+      />
     </div>
   );
 };
