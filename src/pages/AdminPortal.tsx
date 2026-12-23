@@ -190,6 +190,9 @@ export const AdminPortal: React.FC = () => {
 
   const soldCount = snapshot.players.filter((p) => p.status === 'sold').length;
   const bidderCount = snapshot.profiles.filter((p) => p.role === 'user').length;
+  const pendingRegistrationCount = Array.isArray(snapshot.registrations)
+    ? snapshot.registrations.filter((r) => r.status === 'pending').length
+    : 0;
 
   return (
     <div className="min-h-screen stadium-bg text-slate-100 flex flex-col">
@@ -224,16 +227,19 @@ export const AdminPortal: React.FC = () => {
             </div>
           </button>
 
-          <nav className="order-3 w-full lg:order-2 lg:w-auto flex items-center gap-1 rounded-xl border border-white/[0.08] bg-slate-950/80 p-1 overflow-x-auto">
+          <nav className="order-3 w-full lg:order-2 lg:w-auto flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-slate-950/80 px-1.5 py-1.5 overflow-x-auto">
             {ADMIN_TABS.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
+              const showPendingBadge = tab.id === 'players' && pendingRegistrationCount > 0;
               return (
                 <button
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`h-8 flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition ${
+                  className={`relative h-8 flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition ${
+                    showPendingBadge ? 'mr-1' : ''
+                  } ${
                     active
                       ? 'kpfs-gradient text-white shadow-sm'
                       : 'text-slate-400 hover:bg-white/5 hover:text-white border border-transparent'
@@ -241,6 +247,15 @@ export const AdminPortal: React.FC = () => {
                 >
                   <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#0DC0E8]' : ''}`} />
                   {tab.label}
+                  {showPendingBadge && (
+                    <span
+                      title={`${pendingRegistrationCount} new player registration(s)`}
+                      aria-label={`${pendingRegistrationCount} pending player registrations`}
+                      className="players-reg-badge absolute -top-1 -right-1 z-10 min-w-[17px] h-[17px] px-1 rounded-full bg-yellow-400 text-slate-950 text-[10px] font-black leading-none flex items-center justify-center ring-2 ring-white dark:ring-[#060A14] shadow-sm tabular-nums-strict"
+                    >
+                      {pendingRegistrationCount > 99 ? '99+' : pendingRegistrationCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
