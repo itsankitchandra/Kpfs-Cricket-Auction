@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   Edit3,
+  FileSpreadsheet,
   Mail,
   Plus,
   RotateCcw,
@@ -38,6 +39,7 @@ import {
   findDuplicatePlayerGroups,
   normalizeEmployeeId,
 } from '../../utils/duplicatePlayers';
+import { exportPlayersPoolExcel } from '../../utils/playersExport';
 
 interface AdminPlayersTabProps {
   snapshot: AdminSnapshot;
@@ -550,6 +552,31 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
 
   const selectedSet = useMemo(() => new Set(validSelectedIds), [validSelectedIds]);
 
+  const handleExportExcel = useCallback(
+    (targetPlayers: Player[], scopeLabel: string, fileSuffix?: string) => {
+      if (targetPlayers.length === 0) {
+        showToast('No players available to export.', 'warning');
+        return;
+      }
+      try {
+        const fileName = exportPlayersPoolExcel({
+          players: targetPlayers,
+          profiles,
+          settings,
+          scopeLabel,
+          fileSuffix,
+        });
+        showToast(`Exported ${targetPlayers.length} player(s) to ${fileName}`, 'success');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Excel export failed.', 'error');
+      }
+    },
+    [profiles, settings, showToast]
+  );
+
+  const isPoolFiltered =
+    search.trim().length > 0 || statusFilter !== 'all' || roleFilter !== 'all';
+
   const allFilteredSelected =
     filtered.length > 0 && filtered.every((p) => selectedSet.has(p.id));
 
@@ -1040,6 +1067,21 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
           )}
           <button
             type="button"
+            disabled={filtered.length === 0}
+            onClick={() =>
+              handleExportExcel(
+                filtered,
+                isPoolFiltered ? `Filtered View (${filtered.length})` : `All Players (${players.length})`,
+                isPoolFiltered ? 'filtered' : undefined
+              )
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/45 bg-emerald-500/15 px-3.5 py-2 text-xs font-extrabold uppercase text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            {isPoolFiltered ? `Export Excel (${filtered.length})` : 'Export Excel'}
+          </button>
+          <button
+            type="button"
             onClick={() => setDuplicatesModalOpen(true)}
             className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold uppercase transition ${
               duplicateGroups.length > 0
@@ -1216,6 +1258,22 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => {
+                const selectedPlayers = players.filter((p) => selectedSet.has(p.id));
+                handleExportExcel(
+                  selectedPlayers,
+                  `Selected Players (${selectedPlayers.length})`,
+                  'selected'
+                );
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/45 bg-emerald-500/15 px-3.5 py-2 text-xs font-extrabold uppercase text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              Export Selected ({validSelectedIds.length})
+            </button>
             <button
               type="button"
               disabled={bulkBusy}
