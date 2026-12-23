@@ -1,15 +1,35 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 interface KpfsLogoProps {
   className?: string;
   heightClass?: string;
+  logoUrl?: string | null;
+  alt?: string;
 }
 
 export const KpfsLogo: React.FC<KpfsLogoProps> = ({
   className = '',
   heightClass = 'h-8 sm:h-9',
+  logoUrl,
+  alt,
 }) => {
   const [srcStage, setSrcStage] = useState<'local' | 'remote' | 'svg'>('local');
+  const [customFailed, setCustomFailed] = useState(false);
+
+  useEffect(() => {
+    setCustomFailed(false);
+  }, [logoUrl]);
+
+  if (logoUrl && !customFailed) {
+    return (
+      <img
+        src={logoUrl}
+        alt={alt || 'Event Logo'}
+        onError={() => setCustomFailed(true)}
+        className={`${heightClass} w-auto max-w-[140px] shrink-0 object-contain rounded-lg select-none ${className}`}
+      />
+    );
+  }
 
   if (srcStage === 'svg') {
     return (

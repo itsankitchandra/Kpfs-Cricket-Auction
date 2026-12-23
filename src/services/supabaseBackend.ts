@@ -4,6 +4,7 @@ import {
   AuctionPublicState,
   AuctionSettings,
   BidRecord,
+  EventProfile,
   InvitedPlayerResult,
   InvitePreview,
   LobbyReadiness,
@@ -18,7 +19,12 @@ import {
   RouletteSlotItem,
   UserSnapshot,
 } from '../types/auction';
-import { DEFAULT_SETTINGS } from '../utils/auctionLogic';
+import {
+  DEFAULT_EVENT_PROFILE,
+  DEFAULT_SETTINGS,
+  cacheEventProfile,
+  createEventProfile,
+} from '../utils/auctionLogic';
 import { createBudgetConfig, DEFAULT_BUDGET_CONFIG } from '../utils/calc';
 import {
   AdminRealtimeHandlers,
@@ -74,13 +80,19 @@ function mapPlayer(row: Record<string, unknown>): Player {
   };
 }
 
+const CATEGORY_RULES_MARKER_ID = '__kpfs_category_rules__';
+const EVENT_PROFILE_MARKER_ID = '__kpfs_event_profile__';
+
 function mapSettings(row: Record<string, unknown> | null): AuctionSettings {
   if (!row) return DEFAULT_SETTINGS;
   const rawSponsors = Array.isArray(row.sponsors)
     ? (row.sponsors as AuctionSettings['sponsors'])
     : DEFAULT_SETTINGS.sponsors;
-  const visibleSponsors = rawSponsors.filter((s) => s.id !== '__kpfs_category_rules__');
-  const markerSponsor = rawSponsors.find((s) => s.id === '__kpfs_category_rules__');
+  const visibleSponsors = rawSponsors.filter(
+    (s) => s.id !== CATEGORY_RULES_MARKER_ID && s.id !== EVENT_PROFILE_MARKER_ID
+  );
+  const markerSponsor = rawSponsors.find((s) => s.id === CATEGORY_RULES_MARKER_ID);
+  const eventMarker = rawSponsors.find((s) => s.id === EVENT_PROFILE_MARKER_ID);
 
   let parsedRules = DEFAULT_BUDGET_CONFIG;
   if (row.category_rules && typeof row.category_rules === 'object') {
@@ -95,8 +107,24 @@ function mapSettings(row: Record<string, unknown> | null): AuctionSettings {
     parsedRules = createBudgetConfig({ squadSize: Number(row.max_squad_size) });
   }
 
+  let parsedEventProfile: EventProfile = createEventProfile(
+    DEFAULT_EVENT_PROFILE,
+    row.auction_name ? String(row.auction_name) : undefined
+  );
+  if (eventMarker?.name) {
+    try {
+      parsedEventProfile = createEventProfile(
+        JSON.parse(eventMarker.name) as Partial<EventProfile>,
+        row.auction_name ? String(row.auction_name) : undefined
+      );
+    } catch {
+      // Keep fallback event profile
+    }
+  }
+  cacheEventProfile(parsedEventProfile);
+
   return {
-    auctionName: String(row.auction_name ?? DEFAULT_SETTINGS.auctionName),
+    auctionName: parsedEventProfile.eventName,
     currencyLabel: '₹',
     timerDuration: Number(row.timer_duration ?? 30),
     autoResetLast5s: Boolean(row.auto_reset_last_5s ?? true),
@@ -114,6 +142,7 @@ function mapSettings(row: Record<string, unknown> | null): AuctionSettings {
       ? (row.slabs as AuctionSettings['slabs'])
       : DEFAULT_SETTINGS.slabs,
     categoryRules: parsedRules,
+    eventProfile: parsedEventProfile,
   };
 }
 
@@ -938,16 +967,20 @@ class SupabaseBackend implements AuctionBackendAdapter {
     syncPoolBasePrices = false
   ): Promise<void> {
     const rules = createBudgetConfig(settings.categoryRules ?? DEFAULT_BUDGET_CONFIG);
+    const eventProfile = createEventProfile(settings.eventProfile, settings.auctionName);
+    cacheEventProfile(eventProfile);
+
     const visibleSponsors = (settings.sponsors ?? []).filter(
-      (s) => s.id !== '__kpfs_category_rules__'
+      (s) => s.id !== CATEGORY_RULES_MARKER_ID && s.id !== EVENT_PROFILE_MARKER_ID
     );
     const syncedSponsors = [
       ...visibleSponsors,
-      { id: '__kpfs_category_rules__', name: JSON.stringify(rules) },
+      { id: CATEGORY_RULES_MARKER_ID, name: JSON.stringify(rules) },
+      { id: EVENT_PROFILE_MARKER_ID, name: JSON.stringify(eventProfile) },
     ];
 
     const baseUpdate: Record<string, unknown> = {
-      auction_name: settings.auctionName,
+      auction_name: eventProfile.eventName,
       currency_label: '₹',
       timer_duration: settings.timerDuration,
       auto_reset_last_5s: settings.autoResetLast5s,
@@ -1007,6 +1040,18 @@ class SupabaseBackend implements AuctionBackendAdapter {
       p_delta: delta,
     });
     if (error) throw new Error(error.message);
+  }
+
+  async fetchEventProfile(): Promise<EventProfile> {
+    const { data, error } = await this.requireClient()
+      .from('auction_settings')
+      .select('auction_name, sponsors')
+      .eq('id', 1)
+      .maybeSingle();
+    if (error) {
+      throw new Error(error.message);
+    }
+    return mapSettings((data as Record<string, unknown> | null) ?? null).eventProfile ?? DEFAULT_EVENT_PROFILE;
   }
 
   async fetchPublicBroadcastSnapshot(): Promise<PublicBroadcastSnapshot> {

@@ -4,13 +4,20 @@ export type { BudgetConfig, PlayerCategory };
 
 export type UserRole = 'admin' | 'user' | 'roulette';
 
-export type PlayerRole = 'Batter' | 'Bowler' | 'All-Rounder' | 'Wicketkeeper';
+export type PlayerRole = 'Batter' | 'Bowler' | 'All-Rounder' | 'Wicketkeeper' | 'None of This';
 
 export type PlayerStatus = 'available' | 'sold' | 'unsold';
 
 export type StageStatus = 'waiting' | 'live' | 'paused' | 'sold' | 'unsold';
 
-export type AdminTab = 'stage' | 'dashboards' | 'players' | 'bidders' | 'broadcast' | 'settings';
+export type AdminTab = 'stage' | 'dashboards' | 'players' | 'bidders' | 'broadcast' | 'settings' | 'event';
+
+export interface EventProfile {
+  eventName: string;
+  subtitle: string;
+  managedBy: string;
+  logoUrl?: string;
+}
 
 export type AuctionThemeId = 'classic' | 'royal' | 'premier' | 'neon' | 'elite';
 
@@ -116,6 +123,7 @@ export interface AuctionSettings {
   sponsors: SponsorItem[];
   slabs: BidIncrementSlab[];
   categoryRules?: BudgetConfig;
+  eventProfile?: EventProfile;
 }
 
 export interface RouletteSlotItem {

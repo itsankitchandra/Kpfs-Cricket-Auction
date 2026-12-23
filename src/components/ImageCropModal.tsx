@@ -16,6 +16,10 @@ interface ImageCropModalProps {
   onCancel: () => void;
   onConfirm: (croppedDataUrl: string) => void;
   outputSize?: number;
+  title?: string;
+  subtitle?: string;
+  transparent?: boolean;
+  fitMode?: 'cover' | 'contain';
 }
 
 const VIEWPORT_SIZE = 280;
@@ -26,6 +30,10 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   onCancel,
   onConfirm,
   outputSize = 400,
+  title = 'Crop & Align Profile Photo',
+  subtitle = 'Drag to align face inside the circle, zoom or rotate, then confirm.',
+  transparent = false,
+  fitMode = 'cover',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -76,8 +84,12 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
       targetCanvas.width = targetSize;
       targetCanvas.height = targetSize;
 
-      ctx.fillStyle = '#090F1E';
-      ctx.fillRect(0, 0, targetSize, targetSize);
+      if (transparent) {
+        ctx.clearRect(0, 0, targetSize, targetSize);
+      } else {
+        ctx.fillStyle = '#090F1E';
+        ctx.fillRect(0, 0, targetSize, targetSize);
+      }
 
       const scaleFactor = targetSize / VIEWPORT_SIZE;
       const rad = (rotation * Math.PI) / 180;
@@ -85,9 +97,11 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
       const naturalW = rotatedSide ? img.height : img.width;
       const naturalH = rotatedSide ? img.width : img.height;
 
-      // Base scale so shortest dimension fills the square viewport cleanly at zoom = 1
-      const coverScale = Math.max(targetSize / naturalW, targetSize / naturalH);
-      const finalScale = coverScale * zoom;
+      const baseScale =
+        fitMode === 'contain'
+          ? Math.min(targetSize / naturalW, targetSize / naturalH)
+          : Math.max(targetSize / naturalW, targetSize / naturalH);
+      const finalScale = baseScale * zoom;
 
       ctx.save();
       ctx.translate(
@@ -122,16 +136,18 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
         }
 
         // Circular highlight guide matching PlayerAvatar look
-        ctx.strokeStyle = 'rgba(13, 192, 232, 0.85)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([6, 4]);
-        ctx.beginPath();
-        ctx.arc(targetSize / 2, targetSize / 2, targetSize / 2 - 4, 0, Math.PI * 2);
-        ctx.stroke();
+        if (!transparent) {
+          ctx.strokeStyle = 'rgba(13, 192, 232, 0.85)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.arc(targetSize / 2, targetSize / 2, targetSize / 2 - 4, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.restore();
       }
     },
-    [zoom, rotation, offset]
+    [zoom, rotation, offset, transparent, fitMode]
   );
 
   useEffect(() => {
@@ -179,7 +195,9 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     if (!imgRef.current) return;
     const exportCanvas = document.createElement('canvas');
     drawCrop(exportCanvas, outputSize, false);
-    const dataUrl = exportCanvas.toDataURL('image/jpeg', 0.86);
+    const dataUrl = transparent
+      ? exportCanvas.toDataURL('image/png')
+      : exportCanvas.toDataURL('image/jpeg', 0.86);
     onConfirm(dataUrl);
   };
 
@@ -192,10 +210,10 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
         <div className="flex items-center justify-between border-b border-white/10 pb-3">
           <div>
             <h3 className="font-geo text-lg font-extrabold uppercase text-white">
-              Crop &amp; Align Profile Photo
+              {title}
             </h3>
             <p className="text-[11px] text-slate-400">
-              Drag to align face inside the circle, zoom or rotate, then confirm.
+              {subtitle}
             </p>
           </div>
           <button

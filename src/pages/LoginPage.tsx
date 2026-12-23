@@ -15,6 +15,7 @@ import { auctionBackend } from '../services/backend';
 import { InvitePreview } from '../types/auction';
 import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
+import { useEventProfile } from '../utils/useEventProfile';
 
 interface LoginPageProps {
   accessNotice?: string | null;
@@ -23,6 +24,7 @@ interface LoginPageProps {
 export const LoginPage: React.FC<LoginPageProps> = ({ accessNotice = null }) => {
   const { isConfigured, signIn } = useAuth();
   const { showToast } = useToast();
+  const eventProfile = useEventProfile();
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -78,14 +80,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ accessNotice = null }) => 
         {/* Symmetrical Top Brand Header */}
         <div className="flex flex-col items-center text-center space-y-3">
           <div className="inline-flex items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2.5 shadow-saas">
-            <KpfsLogo heightClass="h-10" />
+            <KpfsLogo logoUrl={eventProfile.logoUrl} alt={eventProfile.eventName} heightClass="h-10" />
           </div>
           <div>
-            <h1 className="font-geo text-2xl font-extrabold uppercase tracking-tight text-white">
-              KPFS Premiere League 2027
+            <h1 className="font-geo text-2xl font-extrabold uppercase tracking-tight text-white leading-tight break-words">
+              {eventProfile.eventName}
             </h1>
             <p className="mt-1 text-xs font-medium text-slate-400">
-              Live Cricket Player Auction • Invite-Only Portal
+              {eventProfile.subtitle} • Invite-Only Portal
             </p>
           </div>
           <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-[11px] font-bold text-emerald-300">

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Award,
   BarChart3,
   ClipboardList,
   Disc3,
@@ -15,6 +16,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { auctionBackend } from '../services/backend';
 import { AdminSnapshot, AdminTab, LobbyReadiness } from '../types/auction';
+import { syncDocumentTitle } from '../utils/auctionLogic';
 import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { CenterCasinoRouletteStage } from '../components/CenterCasinoRouletteStage';
@@ -24,6 +26,7 @@ import { AdminPlayersTab } from './admin/AdminPlayersTab';
 import { AdminBiddersTab } from './admin/AdminBiddersTab';
 import { AdminBroadcastTab } from './admin/AdminBroadcastTab';
 import { AdminRulesResultsTab } from './admin/AdminRulesResultsTab';
+import { AdminEventProfileTab } from './admin/AdminEventProfileTab';
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'stage', label: 'Stage', icon: Gavel },
@@ -32,6 +35,7 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ComponentType<{ cla
   { id: 'bidders', label: 'Teams', icon: ShieldCheck },
   { id: 'broadcast', label: 'Themes', icon: Palette },
   { id: 'settings', label: 'Rules', icon: BarChart3 },
+  { id: 'event', label: 'Event Profile', icon: Award },
 ];
 
 const EMPTY_READINESS: LobbyReadiness = {
@@ -170,6 +174,11 @@ export const AdminPortal: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [profile, snapshot?.stage.status, snapshot?.stage.activePlayerId, refresh]);
 
+  useEffect(() => {
+    if (!snapshot) return;
+    syncDocumentTitle(snapshot.settings.eventProfile, snapshot.settings.auctionName);
+  }, [snapshot?.settings.auctionName, snapshot?.settings.eventProfile]);
+
   if (!profile || !profile.approved || profile.role !== 'admin') {
     return null;
   }
@@ -190,24 +199,33 @@ export const AdminPortal: React.FC = () => {
       <header className="no-print sticky top-0 z-40 border-b border-white/10 bg-[#060A14]/95 backdrop-blur-md">
         <div className="h-[2px] w-full kpfs-gradient" />
         <div className="flex w-full flex-wrap lg:flex-nowrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab('event')}
+            title="Edit Event Profile"
+            className="flex items-center gap-3 min-w-0 text-left group"
+          >
             <div className="flex flex-col items-center gap-1 shrink-0">
-              <div className="h-9 flex items-center rounded-xl border border-white/10 bg-white/[0.03] px-2.5">
-                <KpfsLogo heightClass="h-6" />
+              <div className="h-9 flex items-center rounded-xl border border-white/10 bg-white/[0.03] px-2.5 group-hover:border-[#0DC0E8]/45 transition">
+                <KpfsLogo
+                  logoUrl={snapshot.settings.eventProfile?.logoUrl}
+                  alt={snapshot.settings.auctionName}
+                  heightClass="h-6"
+                />
               </div>
               <span className="rounded-md bg-amber-400 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-slate-950 leading-none">
                 Admin
               </span>
             </div>
             <div className="min-w-0">
-              <h1 className="truncate max-w-[180px] xl:max-w-[260px] font-geo text-sm font-extrabold uppercase text-white leading-none">
+              <h1 className="max-w-[240px] sm:max-w-[300px] xl:max-w-[340px] line-clamp-2 font-geo text-xs sm:text-sm font-extrabold uppercase text-white leading-tight group-hover:text-[#0DC0E8] transition-colors">
                 {snapshot.settings.auctionName}
               </h1>
               <p className="text-[11px] text-slate-400 mt-1 tabular-nums-strict">
                 {bidderCount} Captains • {soldCount} Sold • {snapshot.players.length} Players
               </p>
             </div>
-          </div>
+          </button>
 
           <nav className="order-3 w-full lg:order-2 lg:w-auto flex items-center gap-1 rounded-xl border border-white/[0.08] bg-slate-950/80 p-1 overflow-x-auto">
             {ADMIN_TABS.map((tab) => {
@@ -302,6 +320,9 @@ export const AdminPortal: React.FC = () => {
         )}
         {activeTab === 'settings' && (
           <AdminRulesResultsTab snapshot={snapshot} onRefresh={refresh} />
+        )}
+        {activeTab === 'event' && (
+          <AdminEventProfileTab snapshot={snapshot} onRefresh={refresh} />
         )}
       </main>
 

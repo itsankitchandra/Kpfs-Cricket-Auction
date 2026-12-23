@@ -33,7 +33,7 @@ import { PlayerAvatar } from '../components/PlayerAvatar';
 import { QrCodeBox } from '../components/QrCodeBox';
 import { CenterCasinoRouletteStage } from '../components/CenterCasinoRouletteStage';
 import { ROLE_META, formatCurrency } from '../utils/formatters';
-import { calculatePurseReservation } from '../utils/auctionLogic';
+import { calculatePurseReservation, syncDocumentTitle } from '../utils/auctionLogic';
 
 type LiveTab = 'welcome' | 'auction' | 'teams' | 'players' | 'category';
 
@@ -150,6 +150,11 @@ export const ProjectorPage: React.FC = () => {
     return Array.from(map.values());
   }, [snapshot?.players]);
 
+  useEffect(() => {
+    if (!snapshot) return;
+    syncDocumentTitle(snapshot.settings.eventProfile, snapshot.settings.auctionName);
+  }, [snapshot?.settings.auctionName, snapshot?.settings.eventProfile]);
+
   if (!snapshot) {
     return (
       <div className="min-h-screen bg-[#060E24] flex items-center justify-center text-slate-300 text-sm">
@@ -188,16 +193,20 @@ export const ProjectorPage: React.FC = () => {
       <header className="sticky top-0 z-40 border-b border-white/10 bg-[#060A14]/95 backdrop-blur-md">
         <div className="h-[2px] w-full kpfs-gradient" />
         <div className="flex w-full flex-wrap lg:flex-nowrap items-center justify-between gap-2.5 px-4 sm:px-6 lg:px-8 py-2">
-          <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="h-9 shrink-0 flex items-center rounded-xl border border-white/10 bg-white/[0.04] px-2.5">
-              <KpfsLogo heightClass="h-6" />
+              <KpfsLogo
+                logoUrl={settings.eventProfile?.logoUrl}
+                alt={settings.auctionName}
+                heightClass="h-6"
+              />
             </div>
-            <div className="rounded-xl kpfs-gradient px-3.5 py-1.5 shadow-glowKpfs">
-              <div className="font-geo text-xs sm:text-sm font-extrabold uppercase tracking-wide text-white leading-none whitespace-nowrap">
+            <div className="rounded-xl kpfs-gradient px-3.5 py-1.5 shadow-glowKpfs min-w-0 max-w-[230px] sm:max-w-[340px] lg:max-w-[420px]">
+              <div className="font-geo text-xs sm:text-sm font-extrabold uppercase tracking-wide text-white leading-tight line-clamp-2">
                 {settings.auctionName}
               </div>
             </div>
-            <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-1 text-[10px] font-bold uppercase text-emerald-300 whitespace-nowrap">
+            <span className="hidden sm:inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-1 text-[10px] font-bold uppercase text-emerald-300 whitespace-nowrap">
               <Eye className="h-3 w-3" />
               Live
             </span>
@@ -288,9 +297,15 @@ export const ProjectorPage: React.FC = () => {
             >
               {settings.auctionName}
             </h1>
-            <p className="mt-3 text-sm sm:text-base text-slate-300">
-              Managed By <strong className="text-amber-300">Kalpa Prisha Fund Services (KPFS)</strong>
-            </p>
+              <p className="mt-2 text-xs font-bold uppercase tracking-[0.22em] text-slate-400">
+                {settings.eventProfile?.subtitle ?? 'Live Cricket Player Auction'}
+              </p>
+              <p className="mt-2 text-sm sm:text-base text-slate-300">
+                Managed By{' '}
+                <strong className="text-amber-300">
+                  {settings.eventProfile?.managedBy ?? 'Kalpa Prisha Fund Services (KPFS)'}
+                </strong>
+              </p>
 
             <div className="mt-7 flex justify-center">
               <button
@@ -563,6 +578,7 @@ export const ProjectorPage: React.FC = () => {
                   <option value="Bowler">Bowler</option>
                   <option value="All-Rounder">All-Rounder</option>
                   <option value="Wicketkeeper">Wicketkeeper</option>
+                  <option value="None of This">None of This</option>
                 </select>
 
                 {playerTierFilter !== 'all' && (

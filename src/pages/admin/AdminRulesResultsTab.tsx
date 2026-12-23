@@ -125,7 +125,8 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
       const nextSettings: AuctionSettings = {
         ...form,
         currencyLabel: '₹',
-        auctionName: form.auctionName.trim() || 'KPFS PREMIERE LEAGUE 2027',
+        auctionName: settings.auctionName,
+        eventProfile: settings.eventProfile,
         defaultBasePrice: normalizedRules.categories.Boys.basePrice,
         minSquadSize: Math.max(1, Number(form.minSquadSize) || 5),
         maxSquadSize: normalizedRules.squadSize,
@@ -207,18 +208,18 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-              Auction Name
-            </label>
-            <input
-              value={form.auctionName}
-              onChange={(e) => {
-                setIsDirty(true);
-                setForm({ ...form, auctionName: e.target.value });
-              }}
-              className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-            />
+          <div className="sm:col-span-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Active Event Profile
+              </div>
+              <div className="truncate font-geo text-sm font-extrabold uppercase text-white">
+                {settings.auctionName}
+              </div>
+            </div>
+            <span className="shrink-0 rounded-full border border-[#0DC0E8]/35 bg-[#0DC0E8]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#0DC0E8]">
+              Edit in Event Profile Tab
+            </span>
           </div>
           <div>
             <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
@@ -489,7 +490,11 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
           <div className="flex items-center gap-3.5">
             <div className="rounded-xl border border-white/10 bg-white/[0.04] print:bg-slate-900 px-3 py-1.5">
-              <KpfsLogo heightClass="h-8" />
+              <KpfsLogo
+                logoUrl={settings.eventProfile?.logoUrl}
+                alt={settings.auctionName}
+                heightClass="h-8"
+              />
             </div>
             <div>
               <h3 className="font-geo text-xl font-extrabold uppercase text-white print:text-slate-900">

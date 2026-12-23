@@ -45,6 +45,11 @@ export const ROLE_META: Record<
     dotColor: '#10B981',
     short: 'WK',
   },
+  'None of This': {
+    badgeClass: 'bg-slate-500/15 text-slate-300 border-slate-400/35',
+    dotColor: '#94A3B8',
+    short: 'NONE',
+  },
 };
 
 export function compressImageFile(file: File, maxDimension = 320, quality = 0.78): Promise<string> {

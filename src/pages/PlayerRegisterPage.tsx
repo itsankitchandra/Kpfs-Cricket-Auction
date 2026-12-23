@@ -6,11 +6,13 @@ import { PlayerCategory, PlayerRole } from '../types/auction';
 import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { ImageCropModal } from '../components/ImageCropModal';
+import { useEventProfile } from '../utils/useEventProfile';
 
-const ROLES: PlayerRole[] = ['Batter', 'Bowler', 'All-Rounder', 'Wicketkeeper'];
+const ROLES: PlayerRole[] = ['Batter', 'Bowler', 'All-Rounder', 'Wicketkeeper', 'None of This'];
 
 export const PlayerRegisterPage: React.FC = () => {
   const { showToast } = useToast();
+  const eventProfile = useEventProfile();
 
   const initialQuery = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -102,16 +104,16 @@ export const PlayerRegisterPage: React.FC = () => {
     <div className="min-h-screen stadium-bg flex flex-col justify-center px-4 py-8">
       <div className="mx-auto w-full max-w-3xl space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1">
-              <KpfsLogo heightClass="h-8" />
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="shrink-0 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1">
+              <KpfsLogo logoUrl={eventProfile.logoUrl} alt={eventProfile.eventName} heightClass="h-8" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h1 className="font-geo text-xl font-extrabold uppercase text-white">
                 Player Registration Portal
               </h1>
-              <p className="text-xs text-slate-400">
-                KPFS Premiere League 2027 • Open Registration Link
+              <p className="text-xs text-slate-400 leading-snug break-words">
+                {eventProfile.eventName} • Open Registration Link
               </p>
             </div>
           </div>
@@ -145,7 +147,7 @@ export const PlayerRegisterPage: React.FC = () => {
               </h2>
               <p className="text-sm text-slate-300 max-w-md mx-auto">
                 <strong>{submittedName}</strong> has been registered for{' '}
-                <strong>KPFS Premiere League 2027</strong>. Once the Admin Host reviews and enters your entry, you will appear in the live player auction.
+                <strong>{eventProfile.eventName}</strong>. Once the Admin Host reviews and enters your entry, you will appear in the live player auction.
               </p>
 
               <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -169,10 +171,10 @@ export const PlayerRegisterPage: React.FC = () => {
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-                <div className="flex items-center gap-2">
-                  <UserPlus className="h-5 w-5 text-[#0DC0E8]" />
-                  <h2 className="font-geo text-lg font-extrabold uppercase text-white">
-                    Register for KPFS Premiere League 2027
+                <div className="flex items-center gap-2 min-w-0">
+                  <UserPlus className="h-5 w-5 shrink-0 text-[#0DC0E8]" />
+                  <h2 className="font-geo text-lg font-extrabold uppercase text-white leading-tight break-words">
+                    Register for {eventProfile.eventName}
                   </h2>
                 </div>
                 <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-[10px] font-bold uppercase text-emerald-300">

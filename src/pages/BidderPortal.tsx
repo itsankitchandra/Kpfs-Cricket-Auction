@@ -35,6 +35,7 @@ import {
   calculatePurseReservation,
   computeMinimumNextBid,
   getIncrementForBid,
+  syncDocumentTitle,
 } from '../utils/auctionLogic';
 import { soundEngine } from '../utils/sound';
 
@@ -254,6 +255,11 @@ export const BidderPortal: React.FC = () => {
     }
   }, [limitActivePlayer, limitStage?.status, isOverBidLimitEarly, limitCalc.maxBidAllowed]);
 
+  useEffect(() => {
+    if (!snapshot) return;
+    syncDocumentTitle(snapshot.settings.eventProfile, snapshot.settings.auctionName);
+  }, [snapshot?.settings.auctionName, snapshot?.settings.eventProfile]);
+
   if (!profile || !profile.approved || profile.role !== 'user') {
     return null;
   }
@@ -346,16 +352,20 @@ export const BidderPortal: React.FC = () => {
       <header className="sticky top-0 z-40 border-b border-white/10 bg-[#060A14]/95 backdrop-blur-md">
         <div className="h-[2px] w-full kpfs-gradient" />
         <div className="flex w-full flex-wrap items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 py-2.5">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="shrink-0 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1">
-              <KpfsLogo heightClass="h-7" />
+              <KpfsLogo
+                logoUrl={settings.eventProfile?.logoUrl}
+                alt={settings.auctionName}
+                heightClass="h-7"
+              />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-geo text-sm sm:text-base font-extrabold uppercase text-white leading-none">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="max-w-[260px] sm:max-w-[380px] lg:max-w-[460px] line-clamp-2 font-geo text-sm sm:text-base font-extrabold uppercase text-white leading-tight">
                   {settings.auctionName}
                 </h1>
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold uppercase text-emerald-300">
+                <span className="shrink-0 inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold uppercase text-emerald-300">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   Captain Portal
                 </span>

@@ -2,6 +2,7 @@ import {
   AuctionPublicState,
   AuctionSettings,
   BidIncrementSlab,
+  EventProfile,
   Player,
   PlayerCategory,
   Profile,
@@ -15,8 +16,58 @@ import {
   createBudgetConfig,
 } from './calc';
 
+const EVENT_PROFILE_CACHE_KEY = 'kpfs_event_profile_cache';
+
+export const DEFAULT_EVENT_PROFILE: EventProfile = {
+  eventName: 'KPFS PREMIERE LEAGUE 2027',
+  subtitle: 'Live Cricket Player Auction',
+  managedBy: 'Kalpa Prisha Fund Services (KPFS)',
+};
+
+export function createEventProfile(
+  raw?: Partial<EventProfile> | null,
+  fallbackAuctionName?: string
+): EventProfile {
+  const cleanName = String(raw?.eventName ?? fallbackAuctionName ?? DEFAULT_EVENT_PROFILE.eventName).trim();
+  const cleanSub = String(raw?.subtitle ?? DEFAULT_EVENT_PROFILE.subtitle).trim();
+  const cleanOrg = String(raw?.managedBy ?? DEFAULT_EVENT_PROFILE.managedBy).trim();
+  const cleanLogo = raw?.logoUrl ? String(raw.logoUrl).trim() : '';
+  return {
+    eventName: cleanName || DEFAULT_EVENT_PROFILE.eventName,
+    subtitle: cleanSub || DEFAULT_EVENT_PROFILE.subtitle,
+    managedBy: cleanOrg || DEFAULT_EVENT_PROFILE.managedBy,
+    logoUrl: cleanLogo || undefined,
+  };
+}
+
+export function cacheEventProfile(profile: EventProfile): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(EVENT_PROFILE_CACHE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function readCachedEventProfile(): EventProfile {
+  if (typeof window === 'undefined') return DEFAULT_EVENT_PROFILE;
+  try {
+    const raw = window.localStorage.getItem(EVENT_PROFILE_CACHE_KEY);
+    if (!raw) return DEFAULT_EVENT_PROFILE;
+    return createEventProfile(JSON.parse(raw) as Partial<EventProfile>);
+  } catch {
+    return DEFAULT_EVENT_PROFILE;
+  }
+}
+
+export function syncDocumentTitle(profile?: Partial<EventProfile> | null, auctionNameFallback?: string): void {
+  if (typeof document === 'undefined') return;
+  const resolved = createEventProfile(profile, auctionNameFallback);
+  document.title = `${resolved.eventName} • ${resolved.subtitle}`;
+}
+
 export const DEFAULT_SETTINGS: AuctionSettings = {
-  auctionName: 'KPFS PREMIERE LEAGUE 2027',
+  auctionName: DEFAULT_EVENT_PROFILE.eventName,
   currencyLabel: '₹',
   timerDuration: 30,
   autoResetLast5s: true,
@@ -36,6 +87,7 @@ export const DEFAULT_SETTINGS: AuctionSettings = {
     { id: 'slab_3', upTo: null, increment: 1000 },
   ],
   categoryRules: DEFAULT_BUDGET_CONFIG,
+  eventProfile: DEFAULT_EVENT_PROFILE,
 };
 
 export function getEffectiveCategoryRules(settings: AuctionSettings): BudgetConfig {

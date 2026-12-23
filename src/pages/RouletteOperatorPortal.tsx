@@ -20,6 +20,7 @@ import { CenterCasinoRouletteStage } from '../components/CenterCasinoRouletteSta
 import { HighestBidCenterPop } from '../components/HighestBidCenterPop';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { formatCurrency } from '../utils/formatters';
+import { syncDocumentTitle } from '../utils/auctionLogic';
 import { soundEngine } from '../utils/sound';
 
 export const RouletteOperatorPortal: React.FC = () => {
@@ -137,6 +138,11 @@ export const RouletteOperatorPortal: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    if (!snapshot) return;
+    syncDocumentTitle(snapshot.settings.eventProfile, snapshot.settings.auctionName);
+  }, [snapshot?.settings.auctionName, snapshot?.settings.eventProfile]);
+
   if (!profile || !profile.approved || profile.role !== 'roulette') {
     return null;
   }
@@ -193,16 +199,20 @@ export const RouletteOperatorPortal: React.FC = () => {
       <header className="sticky top-0 z-40 border-b border-white/10 bg-[#060A14]/95 backdrop-blur-md">
         <div className="h-[2px] w-full bg-gradient-to-r from-red-600 via-amber-400 to-zinc-900" />
         <div className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="h-9 shrink-0 flex items-center rounded-xl border border-white/10 bg-white/[0.03] px-2.5">
-              <KpfsLogo heightClass="h-6" />
+              <KpfsLogo
+                logoUrl={settings.eventProfile?.logoUrl}
+                alt={settings.auctionName}
+                heightClass="h-6"
+              />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-geo text-sm font-extrabold uppercase text-white">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="max-w-[260px] sm:max-w-[380px] lg:max-w-[460px] line-clamp-2 font-geo text-sm font-extrabold uppercase text-white leading-tight">
                   {settings.auctionName}
                 </h1>
-                <span className="rounded-md bg-red-600 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-white">
+                <span className="shrink-0 rounded-md bg-red-600 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-white">
                   Roulette Handler
                 </span>
               </div>

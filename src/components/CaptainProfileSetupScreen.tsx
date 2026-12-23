@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { KpfsLogo } from './KpfsLogo';
 import { ThemeToggleButton } from './ThemeToggleButton';
+import { useEventProfile } from '../utils/useEventProfile';
 
 const APPLE_ACCENTS = [
   '#007AFF',
@@ -36,6 +37,7 @@ function deriveTeamCode(teamName: string): string {
 export const CaptainProfileSetupScreen: React.FC = () => {
   const { profile, updateCaptainProfile, signOut } = useAuth();
   const { showToast } = useToast();
+  const eventProfile = useEventProfile();
 
   const [displayName, setDisplayName] = useState(profile?.displayName ?? '');
   const [teamName, setTeamName] = useState(profile?.teamName ?? '');
@@ -92,7 +94,7 @@ export const CaptainProfileSetupScreen: React.FC = () => {
       >
         <div className="flex flex-col items-center text-center space-y-3">
           <div className="inline-flex items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2">
-            <KpfsLogo heightClass="h-9" />
+            <KpfsLogo logoUrl={eventProfile.logoUrl} alt={eventProfile.eventName} heightClass="h-9" />
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-[11px] font-bold text-emerald-300">
             <UserCheck className="h-3.5 w-3.5" />

@@ -52,6 +52,7 @@ function splitPlayersCell(raw: unknown): string[] {
 
 function normalizeRole(raw: unknown): PlayerRole {
   const val = String(raw ?? '').trim().toLowerCase();
+  if (val.includes('none')) return 'None of This';
   if (val.includes('bowl')) return 'Bowler';
   if (val.includes('all')) return 'All-Rounder';
   if (val.includes('keep') || val === 'wk') return 'Wicketkeeper';

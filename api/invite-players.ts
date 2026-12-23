@@ -13,17 +13,18 @@ interface InvitePlayersBody {
 }
 
 function buildPlayerInviteHtml(params: {
+  eventName: string;
   playerName: string;
   registerLink: string;
   portalHomeLink: string;
 }) {
   return `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:540px;margin:0 auto;padding:28px;border:1px solid #e5e7eb;border-radius:18px;background:#ffffff;color:#111827">
-    <h2 style="margin:0 0 8px;font-size:22px;color:#111827">KPFS Premiere League 2027</h2>
+    <h2 style="margin:0 0 8px;font-size:22px;color:#111827">${params.eventName}</h2>
     <p style="margin:0 0 18px;color:#4b5563;font-size:14px;line-height:1.6">
-      Hi <strong>${params.playerName}</strong>, you are invited to register as a Player in <strong>KPFS Premiere League 2027</strong>!
+      Hi <strong>${params.playerName}</strong>, you are invited to register as a Player in <strong>${params.eventName}</strong>!
     </p>
     <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px;margin-bottom:20px;font-size:13px;line-height:1.7">
-      <div><strong>Tournament:</strong> KPFS Premiere League 2027</div>
+      <div><strong>Tournament:</strong> ${params.eventName}</div>
       <div><strong>Registration Portal:</strong> <a href="${params.registerLink}">${params.portalHomeLink}/?view=register</a></div>
     </div>
     <p style="margin:0 0 18px">
@@ -98,6 +99,13 @@ export default async function handler(req: any, res: any) {
         })
       : null;
 
+  const { data: settingsRow } = await supabaseAdmin
+    .from('auction_settings')
+    .select('auction_name')
+    .eq('id', 1)
+    .maybeSingle();
+  const eventName = String(settingsRow?.auction_name || '').trim() || 'KPFS PREMIERE LEAGUE 2027';
+
   const { data: existingRegs } = await supabaseAdmin
     .from('player_registrations')
     .select('id, email, status');
@@ -122,7 +130,9 @@ export default async function handler(req: any, res: any) {
     const email = String(item.email || '').trim().toLowerCase();
     if (!name || !email) continue;
 
-    const role = ['Batter', 'Bowler', 'All-Rounder', 'Wicketkeeper'].includes(String(item.role || ''))
+    const role = ['Batter', 'Bowler', 'All-Rounder', 'Wicketkeeper', 'None of This'].includes(
+      String(item.role || '')
+    )
       ? String(item.role)
       : 'Batter';
     const tier = String(item.tier || 'Set 1').trim() || 'Set 1';
@@ -162,10 +172,11 @@ export default async function handler(req: any, res: any) {
     if (smtpTransport) {
       try {
         await smtpTransport.sendMail({
-          from: process.env.SMTP_FROM || `"KPFS Premiere League 2027" <${smtpUser}>`,
+          from: process.env.SMTP_FROM || `"${eventName}" <${smtpUser}>`,
           to: email,
-          subject: `Player Invite — KPFS Premiere League 2027`,
+          subject: `Player Invite — ${eventName}`,
           html: buildPlayerInviteHtml({
+            eventName,
             playerName: name,
             registerLink: registerUrl,
             portalHomeLink: basePortalUrl,
@@ -185,10 +196,11 @@ export default async function handler(req: any, res: any) {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            from: process.env.RESEND_FROM_EMAIL || 'KPFS Auction <onboarding@resend.dev>',
+            from: process.env.RESEND_FROM_EMAIL || `${eventName} <onboarding@resend.dev>`,
             to: [email],
-            subject: `Player Invite — KPFS Premiere League 2027`,
+            subject: `Player Invite — ${eventName}`,
             html: buildPlayerInviteHtml({
+              eventName,
               playerName: name,
               registerLink: registerUrl,
               portalHomeLink: basePortalUrl,

@@ -3,6 +3,7 @@ import {
   AuctionAdminState,
   AuctionSettings,
   BidRecord,
+  EventProfile,
   InvitedPlayerResult,
   InvitePreview,
   LobbyReadiness,
@@ -197,6 +198,7 @@ export interface AuctionBackendAdapter {
   resetStageAndBids(): Promise<void>;
 
   // Public Broadcast (OBS Overlay / Projector) & Self-Registration
+  fetchEventProfile(): Promise<EventProfile>;
   fetchPublicBroadcastSnapshot(): Promise<PublicBroadcastSnapshot>;
   subscribePublicBroadcast(onUpdate: () => void): () => void;
   registerPublicPlayer(input: PublicPlayerRegistrationInput): Promise<void>;

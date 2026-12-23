@@ -36,6 +36,7 @@ function makeTeamCode(name: string): string {
 }
 
 function buildInviteHtml(params: {
+  eventName: string;
   captainName: string;
   teamName: string;
   username: string;
@@ -44,7 +45,7 @@ function buildInviteHtml(params: {
   portalLink: string;
 }) {
   return `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:540px;margin:0 auto;padding:28px;border:1px solid #e5e7eb;border-radius:18px;background:#ffffff;color:#111827">
-    <h2 style="margin:0 0 8px;font-size:22px;color:#111827">KPFS Premiere League 2027</h2>
+    <h2 style="margin:0 0 8px;font-size:22px;color:#111827">${params.eventName}</h2>
     <p style="margin:0 0 18px;color:#4b5563;font-size:14px;line-height:1.6">
       Hi <strong>${params.captainName}</strong>, you are invited as Captain for <strong>${params.teamName}</strong>.
     </p>
@@ -111,6 +112,14 @@ export default async function handler(req: any, res: any) {
 
   const assignmentMode = body.playerAssignmentMode === 'assign' ? 'assign' : 'pool';
   const defaultBasePrice = Math.max(50, Number(body.defaultBasePrice) || 500);
+
+  // Load live Event Name from auction_settings
+  const { data: settingsRow } = await supabaseAdmin
+    .from('auction_settings')
+    .select('auction_name')
+    .eq('id', 1)
+    .maybeSingle();
+  const eventName = String(settingsRow?.auction_name || '').trim() || 'KPFS PREMIERE LEAGUE 2027';
 
   // Load existing players once for duplicate checking
   const { data: existingPlayers } = await supabaseAdmin.from('players').select('id, name, status');
@@ -285,10 +294,11 @@ export default async function handler(req: any, res: any) {
     if (smtpTransport) {
       try {
         await smtpTransport.sendMail({
-          from: process.env.SMTP_FROM || `"KPFS Premiere League 2027" <${smtpUser}>`,
+          from: process.env.SMTP_FROM || `"${eventName}" <${smtpUser}>`,
           to: email,
-          subject: `Captain Portal Invite — ${teamName} (KPFS Premiere League 2027)`,
+          subject: `Captain Portal Invite — ${teamName} (${eventName})`,
           html: buildInviteHtml({
+            eventName,
             captainName,
             teamName,
             username,
@@ -311,10 +321,11 @@ export default async function handler(req: any, res: any) {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            from: process.env.RESEND_FROM_EMAIL || 'KPFS Auction <onboarding@resend.dev>',
+            from: process.env.RESEND_FROM_EMAIL || `${eventName} <onboarding@resend.dev>`,
             to: [email],
-            subject: `Captain Portal Invite — ${teamName} (KPFS Premiere League 2027)`,
+            subject: `Captain Portal Invite — ${teamName} (${eventName})`,
             html: buildInviteHtml({
+              eventName,
               captainName,
               teamName,
               username,

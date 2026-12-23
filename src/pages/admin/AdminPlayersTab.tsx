@@ -28,7 +28,7 @@ interface AdminPlayersTabProps {
   onRefresh: () => Promise<void>;
 }
 
-const ROLES: PlayerRole[] = ['Batter', 'Bowler', 'All-Rounder', 'Wicketkeeper'];
+const ROLES: PlayerRole[] = ['Batter', 'Bowler', 'All-Rounder', 'Wicketkeeper', 'None of This'];
 
 export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   snapshot,
@@ -362,7 +362,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                 )}
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                Share this public link so any player can register; manually click <strong>Enter in KPFS 2027</strong> to approve them into the auction pool.
+                Share this public link so any player can register; manually click <strong>Enter in {settings.auctionName}</strong> to approve them into the auction pool.
               </p>
             </div>
 
@@ -532,7 +532,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                     try {
                       const count = await auctionBackend.approveAllPlayerRegistrations();
                       await onRefresh();
-                      showToast(`Entered ${count} player(s) into KPFS Premiere League 2027!`, 'success');
+                      showToast(`Entered ${count} player(s) into ${settings.auctionName}!`, 'success');
                     } catch (err) {
                       showToast(err instanceof Error ? err.message : 'Approval failed.', 'error');
                     } finally {
@@ -608,7 +608,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                             try {
                               await auctionBackend.approvePlayerRegistration(reg.id);
                               await onRefresh();
-                              showToast(`${reg.name} entered into KPFS Premiere League 2027!`, 'success');
+                              showToast(`${reg.name} entered into ${settings.auctionName}!`, 'success');
                             } catch (err) {
                               showToast(err instanceof Error ? err.message : 'Approval failed.', 'error');
                             } finally {
@@ -616,7 +616,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                             }
                           }}
                           className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[10px] font-extrabold uppercase text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-                          title="Approve & Enter into KPFS Premiere League 2027"
+                          title={`Approve & Enter into ${settings.auctionName}`}
                         >
                           <Check className="h-3 w-3" />
                           {approvingId === reg.id ? '...' : 'Enter'}
