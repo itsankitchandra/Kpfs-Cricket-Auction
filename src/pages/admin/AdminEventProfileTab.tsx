@@ -94,11 +94,11 @@ export const AdminEventProfileTab: React.FC<AdminEventProfileTabProps> = ({
     if (saving) return;
 
     const cleanProfile: EventProfile = createEventProfile({
+      ...currentResolved,
       eventName: eventName.trim() || DEFAULT_EVENT_PROFILE.eventName,
       subtitle: subtitle.trim() || DEFAULT_EVENT_PROFILE.subtitle,
       managedBy: managedBy.trim() || DEFAULT_EVENT_PROFILE.managedBy,
       logoUrl: logoUrl?.trim() || undefined,
-      welcomeStyle: currentResolved.welcomeStyle,
     });
 
     setSaving(true);
@@ -132,8 +132,11 @@ export const AdminEventProfileTab: React.FC<AdminEventProfileTabProps> = ({
     setSaving(true);
     try {
       const nextDefault: EventProfile = {
-        ...DEFAULT_EVENT_PROFILE,
-        welcomeStyle: currentResolved.welcomeStyle,
+        ...currentResolved,
+        eventName: DEFAULT_EVENT_PROFILE.eventName,
+        subtitle: DEFAULT_EVENT_PROFILE.subtitle,
+        managedBy: DEFAULT_EVENT_PROFILE.managedBy,
+        logoUrl: undefined,
       };
       await auctionBackend.updateSettings({
         ...settings,
@@ -169,19 +172,23 @@ export const AdminEventProfileTab: React.FC<AdminEventProfileTabProps> = ({
   const previewSub = subtitle.trim() || DEFAULT_EVENT_PROFILE.subtitle;
   const previewOrg = managedBy.trim() || DEFAULT_EVENT_PROFILE.managedBy;
   const liveDraftProfile: EventProfile = {
+    ...currentResolved,
     eventName: previewName,
     subtitle: previewSub,
     managedBy: previewOrg,
     logoUrl,
-    welcomeStyle: currentResolved.welcomeStyle,
   };
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const projectorUrl = `${origin}/projector`;
   const registerUrl = `${origin}/player-registration`;
-  const activeWelcomeLabel =
-    WELCOME_STYLES.find((s) => s.id === (currentResolved.welcomeStyle ?? 'stadium'))?.label ??
-    'Stadium Glow';
+  const activeWelcomeBadge =
+    currentResolved.welcomeStyle === 'auto'
+      ? `AUTO • ${currentResolved.welcomeAutoIntervalMinutes ?? 10}m`
+      : (
+          WELCOME_STYLES.find((s) => s.id === (currentResolved.welcomeStyle ?? 'stadium'))?.name ??
+          'Stadium'
+        ).split(' ')[0];
 
   return (
     <div className="w-full max-w-[1400px] mx-auto flex-1 flex flex-col gap-5 min-h-0">
@@ -227,7 +234,7 @@ export const AdminEventProfileTab: React.FC<AdminEventProfileTabProps> = ({
             <Sparkles className="h-3.5 w-3.5" />
             Welcome Stage
             <span className="hidden sm:inline rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase">
-              {activeWelcomeLabel.split(' ')[0]}
+              {activeWelcomeBadge}
             </span>
           </button>
           <button

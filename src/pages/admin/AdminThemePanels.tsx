@@ -1,39 +1,91 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Palette, RotateCcw, Sparkles } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  Clock,
+  Palette,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react';
 import {
   AdminSnapshot,
   AuctionThemeId,
   EventProfile,
   PublicBroadcastSnapshot,
-  WelcomeAnimationStyle,
+  WELCOME_THEME_IDS,
+  WelcomeAnimationIntensity,
+  WelcomeThemeStyleId,
 } from '../../types/auction';
 import { auctionBackend } from '../../services/backend';
 import { useToast } from '../../context/ToastContext';
 import { ProjectorStageView } from '../../components/ProjectorThemes';
 import { WelcomeStageView } from '../../components/WelcomeStageView';
-import { createEventProfile } from '../../utils/auctionLogic';
+import {
+  clampWelcomeIntervalMinutes,
+  clampWelcomeSpeed,
+  createEventProfile,
+  resolveConcreteWelcomeStyle,
+} from '../../utils/auctionLogic';
 
 export const WELCOME_STYLES: {
-  id: WelcomeAnimationStyle;
-  label: string;
-  badge?: string;
+  id: WelcomeThemeStyleId;
+  name: string;
+  isNew: boolean;
   desc: string;
 }[] = [
   {
     id: 'stadium',
-    label: 'Stadium Glow',
-    badge: 'Default',
-    desc: 'Drifting aurora orbs, sparks canvas & stadium arc rings.',
+    name: 'Stadium Glow',
+    isNew: false,
+    desc: 'Sweeping corner floodlight beams, warm trophy halo & drifting bokeh dust.',
   },
   {
     id: 'minimal',
-    label: 'Clean Minimal',
-    desc: 'Soft diagonal light sweep, floating trophy & subtle shimmer.',
+    name: 'Clean Minimal',
+    isNew: false,
+    desc: 'Architectural precision, drawing hairline rule, title shimmer & serene dot grid.',
   },
   {
     id: 'broadcast',
-    label: 'Broadcast Pulse',
-    desc: 'Fast radiating radar pulses, higher sparks & dynamic sweep.',
+    name: 'Broadcast Pulse',
+    isNew: false,
+    desc: 'Pulsing sonar rings, horizon scanline sweep & live eyebrow equalizer bars.',
+  },
+  {
+    id: 'aurora',
+    name: 'Aurora Silk',
+    isNew: true,
+    desc: 'Fluid multi-layered silk ribbon waves flowing smoothly in KPFS colors.',
+  },
+  {
+    id: 'cricket',
+    name: 'Cricket Arena',
+    isNew: true,
+    desc: '3D perspective pitch grid & parabolic sixer ball-trajectory spark arcs.',
+  },
+  {
+    id: 'kinetic',
+    name: 'Kinetic Frame',
+    isNew: true,
+    desc: 'Locking corner brackets, laser perimeter border & split-clip title entrance.',
+  },
+  {
+    id: 'plexus',
+    name: 'Plexus Mesh',
+    isNew: true,
+    desc: 'Interactive constellation nodes with amber pulse signals along edges.',
+  },
+  {
+    id: 'orbital',
+    name: 'Orbital Halo',
+    isNew: true,
+    desc: 'Dual 3D counter-rotating orbital comet rings & mouse tilt parallax.',
+  },
+  {
+    id: 'victory',
+    name: 'Victory Embers',
+    isNew: true,
+    desc: 'Three depth layers of rising embers & prism confetti from a glowing floor.',
   },
 ];
 
@@ -93,6 +145,8 @@ interface WelcomeThemePanelProps {
   onRefresh: () => Promise<void>;
 }
 
+const INTERVAL_PRESETS = [5, 10, 15, 30];
+
 export const WelcomeThemePanel: React.FC<WelcomeThemePanelProps> = ({
   snapshot,
   livePreviewEventProfile,
@@ -101,16 +155,43 @@ export const WelcomeThemePanel: React.FC<WelcomeThemePanelProps> = ({
   const { showToast } = useToast();
   const { settings, stage, players, profiles } = snapshot;
 
-  const savedStyle: WelcomeAnimationStyle =
-    createEventProfile(settings.eventProfile, settings.auctionName).welcomeStyle ?? 'stadium';
+  const savedProfile = createEventProfile(settings.eventProfile, settings.auctionName);
+  const savedIsAuto = savedProfile.welcomeStyle === 'auto';
+  const savedConcreteStyle = resolveConcreteWelcomeStyle(savedProfile);
+  const savedInterval = clampWelcomeIntervalMinutes(savedProfile.welcomeAutoIntervalMinutes);
+  const savedIntensity = savedProfile.welcomeIntensity ?? 'balanced';
+  const savedSpeed = clampWelcomeSpeed(savedProfile.welcomeSpeed);
 
-  const [previewStyle, setPreviewStyle] = useState<WelcomeAnimationStyle>(savedStyle);
+  const [isAutoMode, setIsAutoMode] = useState<boolean>(savedIsAuto);
+  const [previewStyle, setPreviewStyle] = useState<WelcomeThemeStyleId>(savedConcreteStyle);
+  const [intervalMinutes, setIntervalMinutes] = useState<number>(savedInterval);
+  const [intensity, setIntensity] = useState<WelcomeAnimationIntensity>(savedIntensity);
+  const [speed, setSpeed] = useState<number>(savedSpeed);
   const [replayKey, setReplayKey] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
+  const [isDirty, setIsDirty] = useState(false);
+  const lastServerSigRef = useRef(
+    JSON.stringify([savedIsAuto, savedConcreteStyle, savedInterval, savedIntensity, savedSpeed])
+  );
 
   useEffect(() => {
-    setPreviewStyle(savedStyle);
-  }, [savedStyle]);
+    const sig = JSON.stringify([
+      savedIsAuto,
+      savedConcreteStyle,
+      savedInterval,
+      savedIntensity,
+      savedSpeed,
+    ]);
+    if (!isDirty && sig !== lastServerSigRef.current) {
+      lastServerSigRef.current = sig;
+      setIsAutoMode(savedIsAuto);
+      setPreviewStyle(savedConcreteStyle);
+      setIntervalMinutes(savedInterval);
+      setIntensity(savedIntensity);
+      setSpeed(savedSpeed);
+    }
+  }, [savedIsAuto, savedConcreteStyle, savedInterval, savedIntensity, savedSpeed, isDirty]);
 
   const counts = useMemo(() => computeLiveCounts(players), [players]);
   const teamsCount = useMemo(
@@ -118,32 +199,83 @@ export const WelcomeThemePanel: React.FC<WelcomeThemePanelProps> = ({
     [profiles]
   );
 
-  const applyWelcomeStyle = async (styleId: WelcomeAnimationStyle) => {
+  const handleApplyWelcome = async () => {
     setSaving(true);
     try {
-      const merged = createEventProfile(
-        { ...livePreviewEventProfile, welcomeStyle: styleId },
+      const cleanInterval = clampWelcomeIntervalMinutes(intervalMinutes);
+      const cleanSpeed = clampWelcomeSpeed(speed);
+      const selectedIdx = Math.max(0, WELCOME_THEME_IDS.indexOf(previewStyle));
+      const nextProfile = createEventProfile(
+        {
+          ...livePreviewEventProfile,
+          welcomeStyle: isAutoMode ? 'auto' : previewStyle,
+          welcomeAutoIndex: isAutoMode
+            ? savedProfile.welcomeAutoIndex ?? selectedIdx
+            : selectedIdx,
+          welcomeAutoUpdatedAt: isAutoMode
+            ? savedProfile.welcomeAutoUpdatedAt ?? new Date().toISOString()
+            : savedProfile.welcomeAutoUpdatedAt ?? null,
+          welcomeAutoIntervalMinutes: cleanInterval,
+          welcomeIntensity: intensity,
+          welcomeSpeed: cleanSpeed,
+        },
         settings.auctionName
       );
+
       await auctionBackend.updateSettings({
         ...settings,
-        auctionName: merged.eventName,
-        eventProfile: merged,
+        auctionName: nextProfile.eventName,
+        eventProfile: nextProfile,
       });
+
+      lastServerSigRef.current = JSON.stringify([
+        isAutoMode,
+        previewStyle,
+        cleanInterval,
+        intensity,
+        cleanSpeed,
+      ]);
+      setIsDirty(false);
       await onRefresh();
-      const label = WELCOME_STYLES.find((s) => s.id === styleId)?.label ?? styleId;
-      showToast(`Applied ${label} Welcome Stage style live!`, 'success');
+
+      const previewLabel = WELCOME_STYLES.find((s) => s.id === previewStyle)?.name ?? previewStyle;
+      showToast(
+        isAutoMode
+          ? `Applied Auto Mode (rotates all 9 variants, every ${cleanInterval}m steady)!`
+          : `Applied ${previewLabel} Welcome Stage style live!`,
+        'success'
+      );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed saving Welcome Stage style.', 'error');
+      showToast(err instanceof Error ? err.message : 'Failed saving Welcome settings.', 'error');
     } finally {
       setSaving(false);
     }
   };
 
-  const activeLabel = WELCOME_STYLES.find((s) => s.id === previewStyle)?.label ?? previewStyle;
+  const handleAdvanceNextNow = async () => {
+    setAdvancing(true);
+    try {
+      const res = await auctionBackend.advanceWelcomeAutoTheme('enter');
+      setPreviewStyle(res.activeStyle);
+      setReplayKey((k) => k + 1);
+      await onRefresh();
+      const label = WELCOME_STYLES.find((s) => s.id === res.activeStyle)?.name ?? res.activeStyle;
+      showToast(`Advanced Auto theme to ${label}!`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed advancing Auto theme.', 'error');
+    } finally {
+      setAdvancing(false);
+    }
+  };
+
+  const activeServerLabel =
+    WELCOME_STYLES.find((s) => s.id === savedConcreteStyle)?.name ?? savedConcreteStyle;
+  const previewLabel =
+    WELCOME_STYLES.find((s) => s.id === previewStyle)?.name ?? previewStyle;
 
   return (
     <div className="glass-card rounded-2xl p-5 space-y-4">
+      {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
         <div className="flex items-center gap-2.5">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl kpfs-gradient text-white shadow-glowKpfs">
@@ -151,13 +283,17 @@ export const WelcomeThemePanel: React.FC<WelcomeThemePanelProps> = ({
           </div>
           <div>
             <h3 className="font-geo text-base sm:text-lg font-extrabold uppercase text-white">
-              Welcome Stage Animation
+              Welcome Stage Animation Studio (9 Variants)
             </h3>
             <p className="text-xs text-slate-400">
-              Live `/projector` welcome screen • Active:{' '}
-              <strong className="text-emerald-300 uppercase">
-                {WELCOME_STYLES.find((s) => s.id === savedStyle)?.label ?? savedStyle}
-              </strong>
+              Live `/projector` Welcome mode • Active:{' '}
+              {savedIsAuto ? (
+                <strong className="text-emerald-300 uppercase">
+                  Auto Rotate ({savedInterval}m steady) • {activeServerLabel}
+                </strong>
+              ) : (
+                <strong className="text-amber-300 uppercase">{activeServerLabel}</strong>
+              )}
             </p>
           </div>
         </div>
@@ -174,66 +310,261 @@ export const WelcomeThemePanel: React.FC<WelcomeThemePanelProps> = ({
           <button
             type="button"
             disabled={saving}
-            onClick={() => void applyWelcomeStyle(previewStyle)}
+            onClick={() => void handleApplyWelcome()}
             className="h-9 inline-flex items-center gap-1.5 rounded-xl kpfs-gradient px-4 text-xs font-extrabold uppercase text-white shadow-glowKpfs hover:brightness-110 disabled:opacity-60"
           >
             <Check className="h-4 w-4" />
-            Apply {activeLabel}
+            {saving
+              ? 'Saving...'
+              : isAutoMode
+              ? 'Apply Auto Rotation'
+              : `Apply ${previewLabel}`}
           </button>
         </div>
       </div>
 
+      {/* Main Split Geometry (5 : 7 columns) */}
       <div className="grid gap-5 lg:grid-cols-12 items-stretch">
-        <div className="lg:col-span-4 flex flex-col justify-between gap-2.5">
-          {WELCOME_STYLES.map((opt) => {
-            const selected = previewStyle === opt.id;
-            const isApplied = savedStyle === opt.id;
-            return (
+        {/* Left Controls (5 cols) */}
+        <div className="lg:col-span-5 flex flex-col gap-3.5">
+          {/* 1. Mode Switcher: Auto vs Fixed */}
+          <div className="rounded-xl border border-white/10 bg-slate-950/60 p-3 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                Rotation Mode
+              </span>
+              <span className="text-[10px] font-semibold text-slate-400">
+                Synced via Server DB
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
               <button
-                key={opt.id}
                 type="button"
                 onClick={() => {
-                  setPreviewStyle(opt.id);
-                  setReplayKey((k) => k + 1);
+                  setIsDirty(true);
+                  setIsAutoMode(true);
                 }}
-                className={`flex-1 rounded-xl border p-3.5 text-left transition flex flex-col justify-center ${
-                  selected
-                    ? 'border-[#0DC0E8] bg-[#0DC0E8]/15 shadow-sm'
-                    : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'
+                className={`rounded-xl border p-2.5 text-left transition ${
+                  isAutoMode
+                    ? 'border-[#0DC0E8] bg-[#0DC0E8]/15 text-white'
+                    : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="font-geo text-sm font-extrabold text-white">{opt.label}</span>
-                    {opt.badge && (
-                      <span className="rounded-full bg-white/10 border border-white/15 px-2 py-0.5 text-[10px] font-bold text-slate-300 uppercase">
-                        {opt.badge}
-                      </span>
-                    )}
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-geo text-xs font-extrabold uppercase">Auto All 9</span>
+                  {savedIsAuto && (
+                    <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-300">
+                      Live
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-[10px] text-slate-400 leading-snug">
+                  Next theme on visit, refresh, tab return &amp; timer.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDirty(true);
+                  setIsAutoMode(false);
+                }}
+                className={`rounded-xl border p-2.5 text-left transition ${
+                  !isAutoMode
+                    ? 'border-[#0DC0E8] bg-[#0DC0E8]/15 text-white'
+                    : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-geo text-xs font-extrabold uppercase">Fixed Theme</span>
+                  {!savedIsAuto && (
+                    <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-300">
+                      Live
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-[10px] text-slate-400 leading-snug">
+                  Keep projector locked to one chosen theme.
+                </p>
+              </button>
+            </div>
+
+            {/* Steady Auto Timer Control (Shown when Auto Mode selected) */}
+            {isAutoMode && (
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-200">
+                    <Clock className="h-3.5 w-3.5 text-emerald-400" />
+                    Steady-Screen Rotation Limit
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    {isApplied && (
-                      <span className="rounded-full bg-emerald-500/20 border border-emerald-500/35 px-2 py-0.5 text-[10px] font-extrabold text-emerald-300">
-                        Active
-                      </span>
-                    )}
-                    {selected && !isApplied && (
-                      <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#0DC0E8]">
-                        <Sparkles className="h-3 w-3" /> Preview
-                      </span>
-                    )}
+                  <button
+                    type="button"
+                    disabled={advancing || !savedIsAuto}
+                    onClick={() => void handleAdvanceNextNow()}
+                    title={
+                      savedIsAuto
+                        ? 'Advance live Projector to next theme now'
+                        : 'Save Auto mode first to advance live'
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-45"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${advancing ? 'animate-spin' : ''}`} />
+                    Next Now
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {INTERVAL_PRESETS.map((mins) => {
+                    const selected = intervalMinutes === mins;
+                    return (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => {
+                          setIsDirty(true);
+                          setIntervalMinutes(mins);
+                        }}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                          selected
+                            ? 'border-emerald-400 bg-emerald-500 text-slate-950'
+                            : 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                        }`}
+                      >
+                        {mins === 10 ? '10m (Default)' : `${mins}m`}
+                      </button>
+                    );
+                  })}
+
+                  <div className="ml-auto flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={1}
+                      max={180}
+                      value={intervalMinutes}
+                      onChange={(e) => {
+                        setIsDirty(true);
+                        setIntervalMinutes(Math.max(1, Math.min(180, Number(e.target.value) || 10)));
+                      }}
+                      className="w-14 rounded-lg border border-white/15 bg-slate-900 px-2 py-1 text-center text-xs font-bold text-white focus:border-[#0DC0E8] focus:outline-none"
+                    />
+                    <span className="text-[11px] font-semibold text-slate-300">min</span>
                   </div>
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">{opt.desc}</p>
-              </button>
-            );
-          })}
+              </div>
+            )}
+          </div>
+
+          {/* 2. Compact 3x3 Theme Selector Grid */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <span>{isAutoMode ? 'Preview Any Variant (9)' : 'Select Active Theme (9)'}</span>
+              <span className="text-[#0DC0E8]">{previewLabel}</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {WELCOME_STYLES.map((opt) => {
+                const selected = previewStyle === opt.id;
+                const isLive =
+                  (!savedIsAuto && savedConcreteStyle === opt.id) ||
+                  (savedIsAuto && savedConcreteStyle === opt.id);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    title={opt.desc}
+                    onClick={() => {
+                      if (!isAutoMode) setIsDirty(true);
+                      setPreviewStyle(opt.id);
+                      setReplayKey((k) => k + 1);
+                    }}
+                    className={`rounded-xl border p-2.5 text-left transition flex flex-col justify-between gap-1 ${
+                      selected
+                        ? 'border-[#0DC0E8] bg-[#0DC0E8]/15 shadow-sm'
+                        : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-geo text-[11px] font-extrabold text-white leading-tight truncate">
+                        {opt.name}
+                      </span>
+                      {opt.isNew && (
+                        <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[8px] font-black text-amber-300">
+                          NEW
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-1 text-[9px]">
+                      <span className="text-slate-400 truncate">
+                        {opt.isNew ? 'Motion FX' : 'Core'}
+                      </span>
+                      {isLive && (
+                        <span className="font-extrabold text-emerald-300">
+                          {savedIsAuto ? 'Serving' : 'Active'}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3. Intensity & Motion Speed Controls */}
+          <div className="rounded-xl border border-white/10 bg-slate-950/60 p-3 grid gap-3 sm:grid-cols-2 items-center">
+            <div className="space-y-1.5">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Animation Intensity
+              </span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['subtle', 'balanced', 'vivid'] as WelcomeAnimationIntensity[]).map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => {
+                      setIsDirty(true);
+                      setIntensity(lvl);
+                    }}
+                    className={`rounded-lg border py-1.5 text-[11px] font-bold capitalize transition ${
+                      intensity === lvl
+                        ? 'border-[#0DC0E8] bg-[#0DC0E8]/20 text-white'
+                        : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                    }`}
+                  >
+                    {lvl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider">
+                <span className="text-slate-400">Motion Speed</span>
+                <span className="text-[#0DC0E8] tabular-nums-strict">{speed.toFixed(1)}×</span>
+              </div>
+              <input
+                type="range"
+                min={0.5}
+                max={1.8}
+                step={0.1}
+                value={speed}
+                onChange={(e) => {
+                  setIsDirty(true);
+                  setSpeed(clampWelcomeSpeed(Number(e.target.value)));
+                }}
+                className="w-full accent-[#0DC0E8] cursor-pointer"
+              />
+            </div>
+          </div>
         </div>
 
-        <div className="lg:col-span-8 flex flex-col">
+        {/* Right Live Preview (7 cols) */}
+        <div className="lg:col-span-7 flex flex-col">
           <WelcomeStageView
             eventProfile={livePreviewEventProfile}
             welcomeStyle={previewStyle}
+            intensity={intensity}
+            speed={speed}
             stageStatus={stage.status}
             rouletteOpen={stage.rouletteOpen}
             teamsCount={teamsCount}

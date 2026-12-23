@@ -35,7 +35,9 @@ import { WelcomeStageView } from '../components/WelcomeStageView';
 import { ROLE_META, formatCurrency } from '../utils/formatters';
 import {
   calculatePurseReservation,
+  clampWelcomeIntervalMinutes,
   createEventProfile,
+  resolveConcreteWelcomeStyle,
   syncDocumentTitle,
 } from '../utils/auctionLogic';
 
@@ -64,6 +66,11 @@ export const ProjectorPage: React.FC = () => {
   const queryTheme = new URLSearchParams(window.location.search).get('theme') as AuctionThemeId | null;
 
   const refreshInFlightRef = useRef(false);
+  const bootedRef = useRef(false);
+  const tabRef = useRef<LiveTab>(tab);
+  tabRef.current = tab;
+  const prevTabRef = useRef<LiveTab>('welcome');
+  const serverOffsetMsRef = useRef(0);
 
   const refresh = useCallback(async () => {
     if (refreshInFlightRef.current) return;
@@ -79,18 +86,134 @@ export const ProjectorPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    void refresh();
-    const unsub = auctionBackend.subscribePublicBroadcast(() => {
-      void refresh();
-    });
-    const timer = window.setInterval(() => {
-      void refresh();
-    }, 1000);
+    let cancelled = false;
+    let timer: number | undefined;
+    let unsub = () => {};
+
+    const boot = async () => {
+      try {
+        const data = await auctionBackend.fetchPublicBroadcastSnapshot();
+        const ep = createEventProfile(data.settings.eventProfile, data.settings.auctionName);
+        if (ep.welcomeStyle === 'auto' && tabRef.current === 'welcome') {
+          try {
+            const cycle = await auctionBackend.advanceWelcomeAutoTheme('enter');
+            serverOffsetMsRef.current = cycle.serverNowMs - Date.now();
+            data.settings = {
+              ...data.settings,
+              eventProfile: {
+                ...ep,
+                welcomeAutoIndex: cycle.activeIndex,
+                welcomeAutoUpdatedAt: cycle.welcomeAutoUpdatedAt,
+              },
+            };
+          } catch {
+            // Keep initial DB snapshot fallback
+          }
+        }
+        if (!cancelled) {
+          bootedRef.current = true;
+          setSnapshot(data);
+        }
+      } catch {
+        // Retry via poll loop
+      }
+      if (!cancelled) {
+        unsub = auctionBackend.subscribePublicBroadcast(() => {
+          void refresh();
+        });
+        timer = window.setInterval(() => {
+          void refresh();
+        }, 1000);
+      }
+    };
+
+    void boot();
     return () => {
+      cancelled = true;
       unsub();
-      window.clearInterval(timer);
+      if (timer) window.clearInterval(timer);
     };
   }, [refresh]);
+
+  // Rotate to next sequential Welcome theme on server whenever user returns from another tab to WELCOME
+  useEffect(() => {
+    const prev = prevTabRef.current;
+    prevTabRef.current = tab;
+    if (!bootedRef.current || prev === tab || tab !== 'welcome' || !snapshot) return;
+    const ep = createEventProfile(snapshot.settings.eventProfile, snapshot.settings.auctionName);
+    if (ep.welcomeStyle !== 'auto') return;
+
+    void auctionBackend
+      .advanceWelcomeAutoTheme('enter')
+      .then((cycle) => {
+        serverOffsetMsRef.current = cycle.serverNowMs - Date.now();
+        setSnapshot((prevSnap) =>
+          prevSnap
+            ? {
+                ...prevSnap,
+                settings: {
+                  ...prevSnap.settings,
+                  eventProfile: {
+                    ...createEventProfile(prevSnap.settings.eventProfile, prevSnap.settings.auctionName),
+                    welcomeAutoIndex: cycle.activeIndex,
+                    welcomeAutoUpdatedAt: cycle.welcomeAutoUpdatedAt,
+                  },
+                },
+              }
+            : prevSnap
+        );
+        setWelcomeReplayKey((k) => k + 1);
+      })
+      .catch(() => {});
+  }, [tab]);
+
+  // Rotate to next sequential Welcome theme automatically if staying steadily on WELCOME beyond interval (default 10m)
+  useEffect(() => {
+    if (!bootedRef.current || tab !== 'welcome' || !snapshot) return undefined;
+    const ep = createEventProfile(snapshot.settings.eventProfile, snapshot.settings.auctionName);
+    if (ep.welcomeStyle !== 'auto') return undefined;
+
+    const intervalMs = clampWelcomeIntervalMinutes(ep.welcomeAutoIntervalMinutes) * 60_000;
+    const lastMs = ep.welcomeAutoUpdatedAt ? Date.parse(ep.welcomeAutoUpdatedAt) : 0;
+    const estNow = Date.now() + serverOffsetMsRef.current;
+    const elapsed = lastMs > 0 && Number.isFinite(lastMs) ? estNow - lastMs : 0;
+    const waitMs = Math.max(1500, intervalMs - elapsed);
+
+    const timer = window.setTimeout(() => {
+      void auctionBackend
+        .advanceWelcomeAutoTheme('interval')
+        .then((cycle) => {
+          serverOffsetMsRef.current = cycle.serverNowMs - Date.now();
+          setSnapshot((prevSnap) =>
+            prevSnap
+              ? {
+                  ...prevSnap,
+                  settings: {
+                    ...prevSnap.settings,
+                    eventProfile: {
+                      ...createEventProfile(prevSnap.settings.eventProfile, prevSnap.settings.auctionName),
+                      welcomeAutoIndex: cycle.activeIndex,
+                      welcomeAutoUpdatedAt: cycle.welcomeAutoUpdatedAt,
+                    },
+                  },
+                }
+              : prevSnap
+          );
+          if (cycle.advanced) {
+            setWelcomeReplayKey((k) => k + 1);
+          }
+        })
+        .catch(() => {});
+    }, waitMs);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    tab,
+    snapshot?.settings.eventProfile?.welcomeStyle,
+    snapshot?.settings.eventProfile?.welcomeAutoIndex,
+    snapshot?.settings.eventProfile?.welcomeAutoUpdatedAt,
+    snapshot?.settings.eventProfile?.welcomeAutoIntervalMinutes,
+  ]);
 
   useEffect(() => {
     const status = snapshot?.stage.status;
@@ -148,7 +271,7 @@ export const ProjectorPage: React.FC = () => {
 
   const { settings, counts, teams, players } = snapshot;
   const resolvedEventProfile = createEventProfile(settings.eventProfile, settings.auctionName);
-  const activeWelcomeStyle = resolvedEventProfile.welcomeStyle ?? 'stadium';
+  const activeWelcomeStyle = resolveConcreteWelcomeStyle(resolvedEventProfile);
   const activeTheme = queryTheme ?? settings.auctionTheme;
   const liveViewUrl = typeof window !== 'undefined' ? `${window.location.origin}/projector` : '';
 
@@ -162,13 +285,13 @@ export const ProjectorPage: React.FC = () => {
   return (
     <div
       className={`min-h-screen flex flex-col ${
-        theme === 'light' ? 'bg-[#eef3f8] text-slate-900' : 'text-white'
+        theme === 'light' ? 'bg-[#EDF2F7] text-slate-900' : 'text-white'
       }`}
       style={
         theme === 'dark'
           ? {
               background:
-                'radial-gradient(ellipse at 50% 0%, #172554 0%, #070B14 65%, #030712 100%)',
+                'radial-gradient(ellipse at 50% 0%, #172554 0%, #050914 65%, #030712 100%)',
             }
           : undefined
       }
@@ -280,6 +403,9 @@ export const ProjectorPage: React.FC = () => {
           <WelcomeStageView
             eventProfile={resolvedEventProfile}
             welcomeStyle={activeWelcomeStyle}
+            intensity={resolvedEventProfile.welcomeIntensity ?? 'balanced'}
+            speed={resolvedEventProfile.welcomeSpeed ?? 1.0}
+            soundEnabled={soundEnabled}
             stageStatus={snapshot.stage.status}
             rouletteOpen={snapshot.stage.rouletteOpen}
             teamsCount={teams.length}

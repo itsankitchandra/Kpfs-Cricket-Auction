@@ -18,6 +18,7 @@ import {
   RouletteOperatorSnapshot,
   RouletteSlotItem,
   UserSnapshot,
+  WelcomeAutoCycleResult,
 } from '../types/auction';
 import {
   DEFAULT_EVENT_PROFILE,
@@ -1052,6 +1053,20 @@ class SupabaseBackend implements AuctionBackendAdapter {
       throw new Error(error.message);
     }
     return mapSettings((data as Record<string, unknown> | null) ?? null).eventProfile ?? DEFAULT_EVENT_PROFILE;
+  }
+
+  async advanceWelcomeAutoTheme(reason: 'enter' | 'interval'): Promise<WelcomeAutoCycleResult> {
+    const res = await fetch('/api/welcome-cycle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify({ reason }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || 'Failed advancing Welcome Auto theme.');
+    }
+    return data as WelcomeAutoCycleResult;
   }
 
   async fetchPublicBroadcastSnapshot(): Promise<PublicBroadcastSnapshot> {

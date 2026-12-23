@@ -16,6 +16,7 @@ import {
   RouletteOperatorSnapshot,
   RouletteSlotItem,
   UserSnapshot,
+  WelcomeAutoCycleResult,
 } from '../types/auction';
 
 export interface RouletteFunSpinSync {
@@ -200,6 +201,7 @@ export interface AuctionBackendAdapter {
   // Public Broadcast (OBS Overlay / Projector) & Self-Registration
   fetchEventProfile(): Promise<EventProfile>;
   fetchPublicBroadcastSnapshot(): Promise<PublicBroadcastSnapshot>;
+  advanceWelcomeAutoTheme(reason: 'enter' | 'interval'): Promise<WelcomeAutoCycleResult>;
   subscribePublicBroadcast(onUpdate: () => void): () => void;
   registerPublicPlayer(input: PublicPlayerRegistrationInput): Promise<void>;
 

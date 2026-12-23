@@ -12,7 +12,23 @@ export type StageStatus = 'waiting' | 'live' | 'paused' | 'sold' | 'unsold';
 
 export type AdminTab = 'stage' | 'dashboards' | 'players' | 'bidders' | 'settings' | 'event';
 
-export type WelcomeAnimationStyle = 'stadium' | 'minimal' | 'broadcast';
+export const WELCOME_THEME_IDS = [
+  'stadium',
+  'minimal',
+  'broadcast',
+  'aurora',
+  'cricket',
+  'kinetic',
+  'plexus',
+  'orbital',
+  'victory',
+] as const;
+
+export type WelcomeThemeStyleId = (typeof WELCOME_THEME_IDS)[number];
+
+export type WelcomeAnimationStyle = 'auto' | WelcomeThemeStyleId;
+
+export type WelcomeAnimationIntensity = 'subtle' | 'balanced' | 'vivid';
 
 export interface EventProfile {
   eventName: string;
@@ -20,6 +36,21 @@ export interface EventProfile {
   managedBy: string;
   logoUrl?: string;
   welcomeStyle?: WelcomeAnimationStyle;
+  welcomeAutoIndex?: number;
+  welcomeAutoUpdatedAt?: string | null;
+  welcomeAutoIntervalMinutes?: number;
+  welcomeIntensity?: WelcomeAnimationIntensity;
+  welcomeSpeed?: number;
+}
+
+export interface WelcomeAutoCycleResult {
+  advanced: boolean;
+  mode: 'auto' | 'fixed';
+  activeIndex: number;
+  activeStyle: WelcomeThemeStyleId;
+  welcomeAutoUpdatedAt: string | null;
+  intervalMinutes: number;
+  serverNowMs: number;
 }
 
 export type AuctionThemeId = 'classic' | 'royal' | 'premier' | 'neon' | 'elite';
