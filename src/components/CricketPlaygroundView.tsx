@@ -602,14 +602,15 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
     };
   }, []);
 
-  // Audio synthesis manager (reactive to soundEnabled + isActive)
+  // Audio synthesis manager (reactive to soundEnabled + isActive, compressed to max audible output)
   const audioStateRef = useRef<{
     ctx: AudioContext | null;
+    master: GainNode | null;
     noise: AudioBuffer | null;
     ambientGain: GainNode | null;
-  }>({ ctx: null, noise: null, ambientGain: null });
+  }>({ ctx: null, master: null, noise: null, ambientGain: null });
 
-  const getAudioCtx = (): AudioContext | null => {
+  const getAudioCtx = (): { ac: AudioContext; out: AudioNode } | null => {
     if (!soundRef.current) return null;
     try {
       const state = audioStateRef.current;
@@ -618,14 +619,45 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
         if (!AudioCtor) return null;
         state.ctx = new AudioCtor();
       }
+      if (!state.master) {
+        const compressor = state.ctx.createDynamicsCompressor();
+        compressor.threshold.setValueAtTime(-4, state.ctx.currentTime);
+        compressor.knee.setValueAtTime(6, state.ctx.currentTime);
+        compressor.ratio.setValueAtTime(10, state.ctx.currentTime);
+        compressor.attack.setValueAtTime(0.002, state.ctx.currentTime);
+        compressor.release.setValueAtTime(0.12, state.ctx.currentTime);
+
+        const masterGain = state.ctx.createGain();
+        masterGain.gain.setValueAtTime(1.0, state.ctx.currentTime);
+
+        compressor.connect(state.ctx.destination);
+        masterGain.connect(compressor);
+        state.master = masterGain;
+      }
       if (state.ctx.state === 'suspended') {
         state.ctx.resume().catch(() => {});
       }
-      return state.ctx;
+      return { ac: state.ctx, out: state.master };
     } catch {
       return null;
     }
   };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const resumePlaygroundAudio = () => {
+      const st = audioStateRef.current;
+      if (soundRef.current && st.ctx && st.ctx.state === 'suspended') {
+        void st.ctx.resume().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', resumePlaygroundAudio, { passive: true, capture: true });
+    window.addEventListener('touchstart', resumePlaygroundAudio, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', resumePlaygroundAudio, { capture: true });
+      window.removeEventListener('touchstart', resumePlaygroundAudio, { capture: true });
+    };
+  }, []);
 
   const getNoiseBuffer = (ac: AudioContext): AudioBuffer => {
     if (audioStateRef.current.noise) return audioStateRef.current.noise;
@@ -658,8 +690,9 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
       }
       return;
     }
-    const ac = getAudioCtx();
-    if (!ac) return;
+    const audio = getAudioCtx();
+    if (!audio) return;
+    const { ac, out } = audio;
     try {
       if (!state.ambientGain) {
         const src = ac.createBufferSource();
@@ -679,12 +712,12 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
         gain.gain.value = 0.0001;
         src.connect(filter);
         filter.connect(gain);
-        gain.connect(ac.destination);
+        gain.connect(out);
         src.start();
         lfo.start();
         state.ambientGain = gain;
       }
-      state.ambientGain.gain.setTargetAtTime(0.032, ac.currentTime, 0.35);
+      state.ambientGain.gain.setTargetAtTime(0.42, ac.currentTime, 0.35);
     } catch {
       // ignore autoplay blocks
     }
@@ -722,8 +755,9 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
     };
 
     const playBatCrack = (power = 1.0, variant: 'sweet' | 'soft' | 'pad' = 'sweet') => {
-      const ac = getAudioCtx();
-      if (!ac) return;
+      const audio = getAudioCtx();
+      if (!audio) return;
+      const { ac, out } = audio;
       try {
         const now = ac.currentTime;
         if (variant === 'pad') {
@@ -732,12 +766,12 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
           osc.type = 'sine';
           osc.frequency.setValueAtTime(118, now);
           osc.frequency.exponentialRampToValueAtTime(42, now + 0.09);
-          g.gain.setValueAtTime(0.18, now);
-          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
+          g.gain.setValueAtTime(0.95, now);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
           osc.connect(g);
-          g.connect(ac.destination);
+          g.connect(out);
           osc.start(now);
-          osc.stop(now + 0.11);
+          osc.stop(now + 0.12);
           return;
         }
         const isSweet = variant === 'sweet';
@@ -746,12 +780,12 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
         osc.type = 'triangle';
         osc.frequency.setValueAtTime((isSweet ? 290 : 195) + power * 90, now);
         osc.frequency.exponentialRampToValueAtTime(82, now + 0.085);
-        og.gain.setValueAtTime(Math.min(0.28, (isSweet ? 0.18 : 0.1) * power), now);
-        og.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+        og.gain.setValueAtTime(Math.min(1.0, (isSweet ? 0.95 : 0.72) * power), now);
+        og.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
         osc.connect(og);
-        og.connect(ac.destination);
+        og.connect(out);
         osc.start(now);
-        osc.stop(now + 0.1);
+        osc.stop(now + 0.11);
 
         const ns = ac.createBufferSource();
         ns.buffer = getNoiseBuffer(ac);
@@ -760,21 +794,22 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
         bp.frequency.setValueAtTime(isSweet ? 1550 : 920, now);
         bp.Q.value = isSweet ? 2.2 : 1.5;
         const ng = ac.createGain();
-        ng.gain.setValueAtTime(Math.min(0.26, (isSweet ? 0.19 : 0.08) * power), now);
-        ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+        ng.gain.setValueAtTime(Math.min(1.0, (isSweet ? 0.95 : 0.65) * power), now);
+        ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
         ns.connect(bp);
         bp.connect(ng);
-        ng.connect(ac.destination);
+        ng.connect(out);
         ns.start(now);
-        ns.stop(now + 0.065);
+        ns.stop(now + 0.075);
       } catch {
         // ignore
       }
     };
 
     const playStumpClatter = () => {
-      const ac = getAudioCtx();
-      if (!ac) return;
+      const audio = getAudioCtx();
+      if (!audio) return;
+      const { ac, out } = audio;
       try {
         const now = ac.currentTime;
         [0, 0.038, 0.085, 0.14].forEach((offset, i) => {
@@ -783,12 +818,12 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
           osc.type = i % 2 === 0 ? 'square' : 'triangle';
           osc.frequency.setValueAtTime(680 - i * 115, now + offset);
           osc.frequency.exponentialRampToValueAtTime(190, now + offset + 0.055);
-          g.gain.setValueAtTime(0.085 - i * 0.012, now + offset);
-          g.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.065);
+          g.gain.setValueAtTime(Math.max(0.55, 0.85 - i * 0.08), now + offset);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.07);
           osc.connect(g);
-          g.connect(ac.destination);
+          g.connect(out);
           osc.start(now + offset);
-          osc.stop(now + offset + 0.07);
+          osc.stop(now + offset + 0.075);
 
           const ns = ac.createBufferSource();
           ns.buffer = getNoiseBuffer(ac);
@@ -797,13 +832,13 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
           bp.frequency.value = 1280 - i * 140;
           bp.Q.value = 2.8;
           const ng = ac.createGain();
-          ng.gain.setValueAtTime(0.11, now + offset);
-          ng.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.05);
+          ng.gain.setValueAtTime(0.95, now + offset);
+          ng.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.06);
           ns.connect(bp);
           bp.connect(ng);
-          ng.connect(ac.destination);
+          ng.connect(out);
           ns.start(now + offset);
-          ns.stop(now + offset + 0.055);
+          ns.stop(now + offset + 0.065);
         });
       } catch {
         // ignore
@@ -811,8 +846,9 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
     };
 
     const playCatchThud = (strength = 1.0) => {
-      const ac = getAudioCtx();
-      if (!ac) return;
+      const audio = getAudioCtx();
+      if (!audio) return;
+      const { ac, out } = audio;
       try {
         const now = ac.currentTime;
         const osc = ac.createOscillator();
@@ -820,12 +856,12 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
         osc.type = 'sine';
         osc.frequency.setValueAtTime(145, now);
         osc.frequency.exponentialRampToValueAtTime(52, now + 0.085);
-        g.gain.setValueAtTime(Math.min(0.24, 0.16 * strength), now);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+        g.gain.setValueAtTime(Math.min(1.0, 0.95 * strength), now);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
         osc.connect(g);
-        g.connect(ac.destination);
+        g.connect(out);
         osc.start(now);
-        osc.stop(now + 0.1);
+        osc.stop(now + 0.11);
 
         const ns = ac.createBufferSource();
         ns.buffer = getNoiseBuffer(ac);
@@ -834,21 +870,22 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
         bp.frequency.value = 820;
         bp.Q.value = 1.6;
         const ng = ac.createGain();
-        ng.gain.setValueAtTime(Math.min(0.18, 0.11 * strength), now);
-        ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+        ng.gain.setValueAtTime(Math.min(1.0, 0.85 * strength), now);
+        ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
         ns.connect(bp);
         bp.connect(ng);
-        ng.connect(ac.destination);
+        ng.connect(out);
         ns.start(now);
-        ns.stop(now + 0.055);
+        ns.stop(now + 0.065);
       } catch {
         // ignore
       }
     };
 
     const playTurfSlide = () => {
-      const ac = getAudioCtx();
-      if (!ac) return;
+      const audio = getAudioCtx();
+      if (!audio) return;
+      const { ac, out } = audio;
       try {
         const now = ac.currentTime;
         const ns = ac.createBufferSource();
@@ -859,21 +896,22 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
         bp.frequency.exponentialRampToValueAtTime(480, now + 0.24);
         bp.Q.value = 1.2;
         const ng = ac.createGain();
-        ng.gain.setValueAtTime(0.085, now);
-        ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+        ng.gain.setValueAtTime(0.9, now);
+        ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
         ns.connect(bp);
         bp.connect(ng);
-        ng.connect(ac.destination);
+        ng.connect(out);
         ns.start(now);
-        ns.stop(now + 0.28);
+        ns.stop(now + 0.3);
       } catch {
         // ignore
       }
     };
 
     const playRopeThump = () => {
-      const ac = getAudioCtx();
-      if (!ac) return;
+      const audio = getAudioCtx();
+      if (!audio) return;
+      const { ac, out } = audio;
       try {
         const now = ac.currentTime;
         const osc = ac.createOscillator();
@@ -881,12 +919,12 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
         osc.type = 'sine';
         osc.frequency.setValueAtTime(92, now);
         osc.frequency.exponentialRampToValueAtTime(38, now + 0.11);
-        g.gain.setValueAtTime(0.15, now);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+        g.gain.setValueAtTime(0.95, now);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
         osc.connect(g);
-        g.connect(ac.destination);
+        g.connect(out);
         osc.start(now);
-        osc.stop(now + 0.13);
+        osc.stop(now + 0.14);
       } catch {
         // ignore
       }

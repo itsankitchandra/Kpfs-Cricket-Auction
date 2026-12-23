@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "node --test tests/calc.test.ts tests/welcome.test.ts tests/captainExport.test.ts tests/duplicatePlayers.test.ts tests/playersExport.test.ts tests/wheelScrollLock.test.ts"
+    "test": "node --test tests/calc.test.ts tests/welcome.test.ts tests/captainExport.test.ts tests/duplicatePlayers.test.ts tests/playersExport.test.ts tests/wheelScrollLock.test.ts tests/sound.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",

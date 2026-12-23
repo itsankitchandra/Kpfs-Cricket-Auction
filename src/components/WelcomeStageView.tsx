@@ -8,6 +8,7 @@ import {
   WelcomeThemeStyleId,
 } from '../types/auction';
 import { useTheme } from '../context/ThemeContext';
+import { soundEngine } from '../utils/sound';
 import { CricketPlaygroundView } from './CricketPlaygroundView';
 
 export interface WelcomeStageCounts {
@@ -120,31 +121,7 @@ function getLivePlayerSummary(counts: WelcomeStageCounts): string {
 }
 
 function playWelcomeChime(type: 'soft' | 'enter', enabled: boolean) {
-  if (!enabled || typeof window === 'undefined') return;
-  try {
-    const Ctx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-    const ctx = new Ctx();
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(type === 'enter' ? 587.33 : 440, now);
-    osc.frequency.exponentialRampToValueAtTime(type === 'enter' ? 880 : 554.37, now + 0.14);
-    gain.gain.setValueAtTime(0.055, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.3);
-    window.setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 350);
-  } catch {
-    // ignore WebAudio restrictions
-  }
+  soundEngine.playWelcomeChime(type, enabled);
 }
 
 export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
