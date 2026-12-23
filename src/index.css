@@ -1,0 +1,300 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: #060a14;
+    color: #f1f5f9;
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Plus Jakarta Sans', system-ui, sans-serif;
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+
+  html.light,
+  html.light body {
+    background-color: #f5f5f7;
+    color: #1d1d1f;
+  }
+
+  /* Autofill treatment per theme */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  select:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0px 1000px #0f172a inset !important;
+    -webkit-text-fill-color: #f8fafc !important;
+    caret-color: #f8fafc !important;
+    transition: background-color 5000s ease-in-out 0s;
+  }
+
+  html.light input:-webkit-autofill,
+  html.light input:-webkit-autofill:hover,
+  html.light input:-webkit-autofill:focus,
+  html.light select:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0px 1000px #ffffff inset !important;
+    -webkit-text-fill-color: #1d1d1f !important;
+    caret-color: #1d1d1f !important;
+  }
+
+  /* Clean scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.28);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(13, 192, 232, 0.55);
+  }
+}
+
+@layer utilities {
+  .glass-card {
+    background: linear-gradient(165deg, rgba(15, 23, 42, 0.94) 0%, rgba(9, 14, 28, 0.97) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.07),
+      0 20px 45px -24px rgba(0, 0, 0, 0.85);
+  }
+
+  .glass-panel {
+    background: rgba(12, 18, 34, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
+  }
+
+  .kpfs-gradient {
+    background: linear-gradient(95deg, #3851a1 0%, #0dc0e8 54%, #04d99d 100%);
+  }
+
+  .kpfs-gradient-border {
+    background: linear-gradient(90deg, #3851a1, #0dc0e8, #58b646);
+  }
+
+  .stadium-bg {
+    background-color: #060a14;
+    background-image:
+      radial-gradient(ellipse 75% 42% at 50% -8%, rgba(56, 81, 161, 0.24), transparent),
+      radial-gradient(ellipse 55% 32% at 75% 0%, rgba(13, 192, 232, 0.12), transparent),
+      radial-gradient(circle at 12% 90%, rgba(4, 217, 157, 0.07), transparent 42%),
+      linear-gradient(to right, rgba(255, 255, 255, 0.015) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+  }
+
+  .tabular-nums-strict {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ============================================================================
+   APPLE HIG FROSTED LIGHT GLASSMORPHISM (html.light)
+   Clean, calm daylight studio surface (#F5F5F7), authentic translucent frosted
+   materials, whisper-soft shadows, hairline specular borders & crisp ink.
+   ============================================================================ */
+html.light .stadium-bg {
+  background-color: #f5f5f7;
+  background-image:
+    radial-gradient(ellipse 70% 45% at 18% -5%, rgba(56, 81, 161, 0.09), transparent),
+    radial-gradient(ellipse 55% 38% at 85% 4%, rgba(13, 192, 232, 0.1), transparent),
+    radial-gradient(circle at 50% 100%, rgba(4, 217, 157, 0.06), transparent 55%);
+  background-size: 100% 100%;
+  color: #1d1d1f;
+}
+
+html.light .glass-card {
+  background: rgba(255, 255, 255, 0.72) !important;
+  backdrop-filter: blur(26px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(185%) !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+    0 2px 6px -2px rgba(15, 23, 42, 0.04),
+    0 18px 38px -18px rgba(15, 23, 42, 0.12) !important;
+  color: #1d1d1f;
+}
+
+html.light .glass-panel {
+  background: rgba(255, 255, 255, 0.65) !important;
+  backdrop-filter: blur(20px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.85) !important;
+}
+
+/* Sticky frosted navigation bar in Light Mode */
+html.light header.sticky {
+  background: rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(24px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(185%) !important;
+  border-color: rgba(15, 23, 42, 0.08) !important;
+  color: #1d1d1f !important;
+}
+
+/* High-contrast Apple text palette inside Light Mode (never leaks into [data-keep-dark='true']) */
+html.light :is(
+  .text-white,
+  .text-slate-100,
+  .text-slate-200
+):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
+  color: #1d1d1f;
+}
+html.light .text-slate-300:not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
+  color: #3f3f46;
+}
+html.light :is(.text-slate-400, .text-slate-500):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
+  color: #6e6e73;
+}
+
+/* Preserve crisp white text on solid accent buttons/pills and dark stage cards */
+html.light .kpfs-gradient,
+html.light .kpfs-gradient *,
+html.light [class*='from-red-600'],
+html.light [class*='from-red-600'] *,
+html.light .bg-zinc-900,
+html.light .bg-zinc-900 *,
+html.light .bg-red-600,
+html.light .bg-red-600 *,
+html.light .bg-emerald-500,
+html.light .bg-emerald-500 *,
+html.light .bg-emerald-600,
+html.light .bg-emerald-600 *,
+html.light .bg-blue-900,
+html.light .bg-blue-900 *,
+html.light [data-keep-dark='true'] .text-white {
+  color: #ffffff !important;
+}
+
+/* Crisp readable tinted semantic ink in Light Mode (outside dark broadcast boxes) */
+html.light :is(.text-emerald-200, .text-emerald-300, .text-emerald-400, .text-green-300):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
+  color: #047857;
+}
+html.light :is(.text-amber-200, .text-amber-300, .text-amber-400, .text-yellow-300, .text-yellow-400, .text-\[\#FFD21F\]):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
+  color: #b45309;
+}
+html.light :is(.text-red-200, .text-red-300, .text-red-400, .text-rose-200, .text-rose-300, .text-rose-400):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
+  color: #be123c;
+}
+html.light :is(.text-sky-200, .text-sky-300, .text-sky-400, .text-cyan-300, .text-cyan-400, .text-\[\#0DC0E8\]):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
+  color: #0369a1;
+}
+html.light :is(.text-purple-200, .text-purple-300, .text-purple-400, .text-indigo-300, .text-fuchsia-300):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
+  color: #6d28d9;
+}
+
+/* Frosted surfaces for nested dark utility classes (isolated strictly from [data-keep-dark='true']) */
+html.light :is(
+  .bg-slate-950,
+  .bg-slate-950\/95,
+  .bg-slate-950\/90,
+  .bg-slate-950\/85,
+  .bg-slate-950\/80,
+  .bg-slate-950\/75,
+  .bg-slate-950\/70,
+  .bg-slate-950\/60,
+  .bg-slate-950\/50,
+  .bg-slate-900,
+  .bg-slate-900\/90,
+  .bg-slate-900\/80,
+  .bg-slate-800,
+  .bg-slate-800\/80,
+  .bg-black\/40,
+  .bg-black\/35,
+  .bg-\[\#0A1124\],
+  .bg-\[\#070B14\],
+  .bg-\[\#060A14\],
+  .bg-\[\#0A1633\]\/90,
+  .bg-\[\#0A1633\]\/85,
+  .bg-\[\#0A1633\]\/80,
+  .bg-\[\#0A1633\]
+):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
+  background-color: rgba(255, 255, 255, 0.82) !important;
+  backdrop-filter: blur(22px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+}
+
+html.light :is(
+  .bg-white\/5,
+  .bg-white\/10,
+  .bg-white\/\[0\.02\],
+  .bg-white\/\[0\.03\],
+  .bg-white\/\[0\.04\],
+  .bg-white\/\[0\.06\]
+):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
+  background-color: rgba(15, 23, 42, 0.045) !important;
+}
+
+html.light :is(
+  .hover\:bg-white\/5,
+  .hover\:bg-white\/10,
+  .hover\:bg-white\/\[0\.06\]
+):not([data-keep-dark='true']):not([data-keep-dark='true'] *):hover {
+  background-color: rgba(15, 23, 42, 0.08) !important;
+}
+
+html.light :is(
+  .border-white\/5,
+  .border-white\/10,
+  .border-white\/15,
+  .border-white\/20,
+  .border-white\/\[0\.08\],
+  .border-white\/\[0\.06\],
+  .divide-white\/10 > :not([hidden]) ~ :not([hidden]),
+  .divide-white\/\[0\.06\] > :not([hidden]) ~ :not([hidden])
+):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
+  border-color: rgba(15, 23, 42, 0.1) !important;
+}
+
+html.light input,
+html.light select,
+html.light textarea {
+  background-color: rgba(255, 255, 255, 0.9) !important;
+  color: #1d1d1f !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+}
+
+html.light input::placeholder,
+html.light textarea::placeholder {
+  color: #86868b !important;
+}
+
+/* Print / Save as PDF clean enterprise report styling */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-card {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    break-inside: avoid;
+  }
+
+  .print-muted {
+    color: #475569 !important;
+  }
+}

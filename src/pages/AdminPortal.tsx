@@ -1,0 +1,269 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  BarChart3,
+  ClipboardList,
+  Disc3,
+  Gavel,
+  LogOut,
+  MonitorPlay,
+  Palette,
+  ShieldCheck,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { auctionBackend } from '../services/backend';
+import { AdminSnapshot, AdminTab, LobbyReadiness } from '../types/auction';
+import { KpfsLogo } from '../components/KpfsLogo';
+import { ThemeToggleButton } from '../components/ThemeToggleButton';
+import { CenterCasinoRouletteStage } from '../components/CenterCasinoRouletteStage';
+import { AdminStageTab } from './admin/AdminStageTab';
+import { AdminDraftMatrixTab } from './admin/AdminDraftMatrixTab';
+import { AdminPlayersTab } from './admin/AdminPlayersTab';
+import { AdminBiddersTab } from './admin/AdminBiddersTab';
+import { AdminBroadcastTab } from './admin/AdminBroadcastTab';
+import { AdminRulesResultsTab } from './admin/AdminRulesResultsTab';
+
+const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'stage', label: 'Stage', icon: Gavel },
+  { id: 'dashboards', label: 'Boards', icon: ClipboardList },
+  { id: 'players', label: 'Players', icon: Users },
+  { id: 'bidders', label: 'Teams', icon: ShieldCheck },
+  { id: 'broadcast', label: 'Themes', icon: Palette },
+  { id: 'settings', label: 'Rules', icon: BarChart3 },
+];
+
+const EMPTY_READINESS: LobbyReadiness = {
+  totalCaptains: 0,
+  activeCaptains: 0,
+  pendingCaptains: 0,
+  allReady: false,
+  captains: [],
+};
+
+export const AdminPortal: React.FC = () => {
+  const { profile, signOut } = useAuth();
+  const [activeTab, setActiveTab] = useState<AdminTab>('stage');
+  const [snapshot, setSnapshot] = useState<AdminSnapshot | null>(null);
+  const [readiness, setReadiness] = useState<LobbyReadiness>(EMPTY_READINESS);
+  const [realtimeOnlineIds, setRealtimeOnlineIds] = useState<string[]>([]);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+
+  const refreshInFlightRef = useRef(false);
+
+  const refresh = useCallback(async () => {
+    if (refreshInFlightRef.current) return;
+    refreshInFlightRef.current = true;
+    try {
+      const [data, ready] = await Promise.all([
+        auctionBackend.fetchAdminSnapshot(),
+        auctionBackend.fetchLobbyReadiness().catch(() => EMPTY_READINESS),
+      ]);
+      setSnapshot(data);
+      setReadiness(ready);
+    } finally {
+      refreshInFlightRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!profile || !profile.approved || profile.role !== 'admin') return undefined;
+    void refresh();
+    const unsub = auctionBackend.subscribeAdmin(() => {
+      void refresh();
+    });
+    const unsubPresence = auctionBackend.subscribeLobbyPresence(profile, (ids) => {
+      setRealtimeOnlineIds(ids);
+    });
+    const interval = window.setInterval(() => {
+      void refresh();
+    }, 1000);
+    return () => {
+      unsub();
+      unsubPresence();
+      window.clearInterval(interval);
+    };
+  }, [profile, refresh]);
+
+  // Auto-return stage & projector back to centered Roulette Wheel ~3.1s after SOLD / UNSOLD verdict
+  useEffect(() => {
+    if (!profile || profile.role !== 'admin' || !snapshot) return undefined;
+    const status = snapshot.stage.status;
+    const playerId = snapshot.stage.activePlayerId;
+    if ((status !== 'sold' && status !== 'unsold') || !playerId) return undefined;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const returned = await auctionBackend.returnToRouletteAfterVerdict(playerId);
+        if (returned) {
+          await refresh();
+        }
+      } catch {
+        // Already returned or next spin started
+      }
+    }, 3100);
+
+    return () => window.clearTimeout(timer);
+  }, [profile, snapshot?.stage.status, snapshot?.stage.activePlayerId, refresh]);
+
+  if (!profile || !profile.approved || profile.role !== 'admin') {
+    return null;
+  }
+
+  if (!snapshot) {
+    return (
+      <div className="min-h-screen stadium-bg flex items-center justify-center text-slate-400 text-sm">
+        Loading Admin Command Center...
+      </div>
+    );
+  }
+
+  const soldCount = snapshot.players.filter((p) => p.status === 'sold').length;
+  const bidderCount = snapshot.profiles.filter((p) => p.role === 'user').length;
+
+  return (
+    <div className="min-h-screen stadium-bg text-slate-100 flex flex-col">
+      <header className="no-print sticky top-0 z-40 border-b border-white/10 bg-[#060A14]/95 backdrop-blur-md">
+        <div className="h-[2px] w-full kpfs-gradient" />
+        <div className="flex w-full flex-wrap lg:flex-nowrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex flex-col items-center gap-1 shrink-0">
+              <div className="h-9 flex items-center rounded-xl border border-white/10 bg-white/[0.03] px-2.5">
+                <KpfsLogo heightClass="h-6" />
+              </div>
+              <span className="rounded-md bg-amber-400 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-slate-950 leading-none">
+                Admin
+              </span>
+            </div>
+            <div className="min-w-0">
+              <h1 className="truncate max-w-[180px] xl:max-w-[260px] font-geo text-sm font-extrabold uppercase text-white leading-none">
+                {snapshot.settings.auctionName}
+              </h1>
+              <p className="text-[11px] text-slate-400 mt-1 tabular-nums-strict">
+                {bidderCount} Captains • {soldCount} Sold • {snapshot.players.length} Players
+              </p>
+            </div>
+          </div>
+
+          <nav className="order-3 w-full lg:order-2 lg:w-auto flex items-center gap-1 rounded-xl border border-white/[0.08] bg-slate-950/80 p-1 overflow-x-auto">
+            {ADMIN_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`h-8 flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition ${
+                    active
+                      ? 'kpfs-gradient text-white shadow-sm'
+                      : 'text-slate-400 hover:bg-white/5 hover:text-white border border-transparent'
+                  }`}
+                >
+                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#0DC0E8]' : ''}`} />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="order-2 lg:order-3 flex items-center gap-2 shrink-0">
+            <a
+              href="/?view=projector"
+              target="_blank"
+              rel="noreferrer"
+              className="h-9 inline-flex items-center gap-1.5 rounded-xl kpfs-gradient px-3.5 text-xs font-bold uppercase text-white shadow-glowKpfs hover:brightness-110"
+              title="Open Big-Screen Projector View"
+            >
+              <MonitorPlay className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Live Projector</span>
+            </a>
+
+            <ThemeToggleButton />
+
+            <button
+              type="button"
+              onClick={() => setSoundEnabled((v) => !v)}
+              className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/5 text-slate-200 hover:bg-white/10"
+              title="Toggle SFX"
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-4 w-4 text-[#0DC0E8]" />
+              ) : (
+                <VolumeX className="h-4 w-4 text-rose-400" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={signOut}
+              className="h-9 inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sign Out</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="w-full flex-1 px-4 py-5 sm:px-6 lg:px-8">
+        {activeTab === 'stage' && (
+          <AdminStageTab
+            snapshot={snapshot}
+            readiness={readiness}
+            realtimeOnlineIds={realtimeOnlineIds}
+            soundEnabled={soundEnabled}
+            onRefresh={refresh}
+          />
+        )}
+        {activeTab === 'dashboards' && (
+          <AdminDraftMatrixTab
+            snapshot={snapshot}
+            readiness={readiness}
+            realtimeOnlineIds={realtimeOnlineIds}
+            onRefresh={refresh}
+          />
+        )}
+        {activeTab === 'players' && (
+          <AdminPlayersTab
+            snapshot={snapshot}
+            onRefresh={refresh}
+            onSwitchToStage={() => setActiveTab('stage')}
+          />
+        )}
+        {activeTab === 'bidders' && (
+          <AdminBiddersTab snapshot={snapshot} onRefresh={refresh} />
+        )}
+        {activeTab === 'broadcast' && (
+          <AdminBroadcastTab snapshot={snapshot} onRefresh={refresh} />
+        )}
+        {activeTab === 'settings' && (
+          <AdminRulesResultsTab snapshot={snapshot} onRefresh={refresh} />
+        )}
+      </main>
+
+      {snapshot.stage.rouletteOpen && snapshot.stage.rouletteSpinId && (
+        <div
+          data-keep-dark="true"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[3px]"
+        >
+          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-amber-400/35 bg-amber-500/15 px-4 py-1.5 text-xs font-extrabold uppercase tracking-[0.18em] text-amber-300">
+            <Disc3 className="h-4 w-4 animate-spin" />
+            KPFS Roulette • Black &amp; Red Live Cast
+          </div>
+          <CenterCasinoRouletteStage
+            mode="spectator"
+            stage={snapshot.stage}
+            players={snapshot.players}
+            currency={snapshot.settings.currencyLabel}
+            soundEnabled={soundEnabled}
+            canFinalizeOpen
+            finalizeDelayOffsetMs={900}
+            onAfterOpen={() => void refresh()}
+          />
+        </div>
+      )}
+    </div>
+  );
+};

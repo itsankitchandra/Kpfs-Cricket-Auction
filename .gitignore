@@ -1,0 +1,9 @@
+node_modules
+dist
+dist-ssr
+.vercel
+*.local
+.env
+.env.*
+!.env.example
+tsconfig.tsbuildinfo

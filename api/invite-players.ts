@@ -1,0 +1,225 @@
+import nodemailer from 'nodemailer';
+import { createClient } from '@supabase/supabase-js';
+
+interface InvitePlayerInput {
+  name: string;
+  email: string;
+  role?: string;
+  tier?: string;
+}
+
+interface InvitePlayersBody {
+  players: InvitePlayerInput[];
+}
+
+function buildPlayerInviteHtml(params: {
+  playerName: string;
+  registerLink: string;
+  portalHomeLink: string;
+}) {
+  return `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:540px;margin:0 auto;padding:28px;border:1px solid #e5e7eb;border-radius:18px;background:#ffffff;color:#111827">
+    <h2 style="margin:0 0 8px;font-size:22px;color:#111827">KPFS Premiere League 2027</h2>
+    <p style="margin:0 0 18px;color:#4b5563;font-size:14px;line-height:1.6">
+      Hi <strong>${params.playerName}</strong>, you are invited to register as a Player in <strong>KPFS Premiere League 2027</strong>!
+    </p>
+    <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px;margin-bottom:20px;font-size:13px;line-height:1.7">
+      <div><strong>Tournament:</strong> KPFS Premiere League 2027</div>
+      <div><strong>Registration Portal:</strong> <a href="${params.registerLink}">${params.portalHomeLink}/?view=register</a></div>
+    </div>
+    <p style="margin:0 0 18px">
+      <a href="${params.registerLink}" style="display:inline-block;background:#3851A1;color:#ffffff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px">
+        Open Player Registration Portal
+      </a>
+    </p>
+    <p style="margin:0;color:#6b7280;font-size:12px">
+      Once you submit your details, the Admin Host will verify and enter you into the live auction pool. You can also share this portal link with teammates.
+    </p>
+  </div>`;
+}
+
+export default async function handler(req: any, res: any) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    return res.status(500).json({ error: 'Server missing SUPABASE_SERVICE_ROLE_KEY configuration.' });
+  }
+
+  const authHeader = req.headers?.authorization || '';
+  const jwt = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!jwt) {
+    return res.status(401).json({ error: 'Missing Authorization Bearer token.' });
+  }
+
+  const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(jwt);
+  if (userErr || !userData.user) {
+    return res.status(401).json({ error: userErr?.message || 'Invalid session token.' });
+  }
+
+  const { data: callerProfile, error: callerErr } = await supabaseAdmin
+    .from('profiles')
+    .select('role')
+    .eq('id', userData.user.id)
+    .single();
+
+  if (callerErr || !callerProfile || callerProfile.role !== 'admin') {
+    return res.status(403).json({ error: 'Only Admins can send Player Portal invitations.' });
+  }
+
+  const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as InvitePlayersBody;
+  if (!body || !Array.isArray(body.players) || body.players.length === 0) {
+    return res.status(400).json({ error: 'No players provided.' });
+  }
+
+  const originHeader = String(req.headers?.origin || '').trim();
+  const basePortalUrl = originHeader || 'https://kpfs-premiere-league-2027.vercel.app';
+
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpPort = Number(process.env.SMTP_PORT || 587);
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS?.trim();
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+
+  const smtpTransport =
+    smtpHost && smtpUser && smtpPass
+      ? nodemailer.createTransport({
+          host: smtpHost,
+          port: smtpPort,
+          secure: smtpPort === 465,
+          auth: { user: smtpUser, pass: smtpPass },
+        })
+      : null;
+
+  const { data: existingRegs } = await supabaseAdmin
+    .from('player_registrations')
+    .select('id, email, status');
+
+  const regByEmailLower = new Map<string, { id: string; status: string }>();
+  for (const r of existingRegs ?? []) {
+    if (r.email) {
+      regByEmailLower.set(String(r.email).trim().toLowerCase(), { id: r.id, status: r.status });
+    }
+  }
+
+  const results: Array<{
+    name: string;
+    email: string;
+    registerUrl: string;
+    emailStatus: 'sent' | 'failed';
+    emailError?: string;
+  }> = [];
+
+  for (const item of body.players) {
+    const name = String(item.name || '').trim();
+    const email = String(item.email || '').trim().toLowerCase();
+    if (!name || !email) continue;
+
+    const role = ['Batter', 'Bowler', 'All-Rounder', 'Wicketkeeper'].includes(String(item.role || ''))
+      ? String(item.role)
+      : 'Batter';
+    const tier = String(item.tier || 'Set 1').trim() || 'Set 1';
+
+    const existing = regByEmailLower.get(email);
+    const nowIso = new Date().toISOString();
+
+    if (existing) {
+      await supabaseAdmin
+        .from('player_registrations')
+        .update({ invite_sent_at: nowIso })
+        .eq('id', existing.id);
+    } else {
+      const { data: inserted } = await supabaseAdmin
+        .from('player_registrations')
+        .insert({
+          name,
+          email,
+          role,
+          tier,
+          country: 'India',
+          status: 'pending',
+          source: 'invite',
+          invite_sent_at: nowIso,
+        })
+        .select('id, status')
+        .single();
+      if (inserted) {
+        regByEmailLower.set(email, inserted);
+      }
+    }
+
+    const registerUrl = `${basePortalUrl}/?view=register&name=${encodeURIComponent(name)}&email=${encodeURIComponent(email)}`;
+    let emailStatus: 'sent' | 'failed' = 'failed';
+    let emailError: string | undefined;
+
+    if (smtpTransport) {
+      try {
+        await smtpTransport.sendMail({
+          from: process.env.SMTP_FROM || `"KPFS Premiere League 2027" <${smtpUser}>`,
+          to: email,
+          subject: `Player Invite — KPFS Premiere League 2027`,
+          html: buildPlayerInviteHtml({
+            playerName: name,
+            registerLink: registerUrl,
+            portalHomeLink: basePortalUrl,
+          }),
+        });
+        emailStatus = 'sent';
+      } catch (err) {
+        emailStatus = 'failed';
+        emailError = err instanceof Error ? err.message : 'SMTP error';
+      }
+    } else if (resendApiKey) {
+      try {
+        const resendRes = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendApiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: process.env.RESEND_FROM_EMAIL || 'KPFS Auction <onboarding@resend.dev>',
+            to: [email],
+            subject: `Player Invite — KPFS Premiere League 2027`,
+            html: buildPlayerInviteHtml({
+              playerName: name,
+              registerLink: registerUrl,
+              portalHomeLink: basePortalUrl,
+            }),
+          }),
+        });
+        if (resendRes.ok) {
+          emailStatus = 'sent';
+        } else {
+          emailStatus = 'failed';
+          emailError = await resendRes.text();
+        }
+      } catch (err) {
+        emailStatus = 'failed';
+        emailError = err instanceof Error ? err.message : 'Resend API error';
+      }
+    } else {
+      emailError = 'SMTP or RESEND_API_KEY not configured for non-account player emails.';
+    }
+
+    results.push({
+      name,
+      email,
+      registerUrl,
+      emailStatus,
+      emailError,
+    });
+  }
+
+  return res.status(200).json({
+    ok: true,
+    players: results,
+  });
+}

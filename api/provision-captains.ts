@@ -1,0 +1,409 @@
+import crypto from 'node:crypto';
+import nodemailer from 'nodemailer';
+import { createClient } from '@supabase/supabase-js';
+
+interface CaptainPayloadItem {
+  captainName: string;
+  email: string;
+  username: string;
+  password: string;
+  teamName?: string;
+  teamColor?: string;
+  startingPurse?: number;
+  playerNames?: string[];
+}
+
+interface ProvisionRequestBody {
+  captains: CaptainPayloadItem[];
+  playerAssignmentMode?: 'pool' | 'assign';
+  defaultBasePrice?: number;
+}
+
+const TEAM_COLORS = [
+  '#0EA5E9',
+  '#F59E0B',
+  '#EF4444',
+  '#A855F7',
+  '#10B981',
+  '#EC4899',
+  '#0DC0E8',
+  '#F97316',
+];
+
+function makeTeamCode(name: string): string {
+  const cleaned = name.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  return cleaned.slice(0, 4) || 'CAPT';
+}
+
+function buildInviteHtml(params: {
+  captainName: string;
+  teamName: string;
+  username: string;
+  password: string;
+  actionLink: string;
+  portalLink: string;
+}) {
+  return `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:540px;margin:0 auto;padding:28px;border:1px solid #e5e7eb;border-radius:18px;background:#ffffff;color:#111827">
+    <h2 style="margin:0 0 8px;font-size:22px;color:#111827">KPFS Premiere League 2027</h2>
+    <p style="margin:0 0 18px;color:#4b5563;font-size:14px;line-height:1.6">
+      Hi <strong>${params.captainName}</strong>, you are invited as Captain for <strong>${params.teamName}</strong>.
+    </p>
+    <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px;margin-bottom:20px;font-size:13px;line-height:1.7">
+      <div><strong>Username:</strong> <code>${params.username}</code></div>
+      <div><strong>Password:</strong> <code>${params.password}</code></div>
+      <div><strong>Portal URL:</strong> <a href="${params.portalLink}">${params.portalLink}</a></div>
+    </div>
+    <p style="margin:0 0 18px">
+      <a href="${params.actionLink}" style="display:inline-block;background:#3851A1;color:#ffffff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px">
+        Open Captain Portal &amp; Join Lobby
+      </a>
+    </p>
+    <p style="margin:0;color:#6b7280;font-size:12px">
+      On first sign-in you will confirm your Captain Name &amp; Team Name before entering the live auction arena.
+    </p>
+  </div>`;
+}
+
+export default async function handler(req: any, res: any) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    return res.status(500).json({ error: 'Server missing SUPABASE_SERVICE_ROLE_KEY configuration.' });
+  }
+
+  const authHeader = req.headers?.authorization || '';
+  const jwt = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!jwt) {
+    return res.status(401).json({ error: 'Missing Authorization Bearer token.' });
+  }
+
+  const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  // 1. Verify caller is an authenticated Admin
+  const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(jwt);
+  if (userErr || !userData.user) {
+    return res.status(401).json({ error: userErr?.message || 'Invalid session token.' });
+  }
+
+  const { data: callerProfile, error: callerErr } = await supabaseAdmin
+    .from('profiles')
+    .select('role')
+    .eq('id', userData.user.id)
+    .single();
+
+  if (callerErr || !callerProfile || callerProfile.role !== 'admin') {
+    return res.status(403).json({
+      error: callerErr ? `Admin check failed: ${callerErr.message}` : 'Only Admins can provision invited Captains.',
+    });
+  }
+
+  const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as ProvisionRequestBody;
+  if (!body || !Array.isArray(body.captains) || body.captains.length === 0) {
+    return res.status(400).json({ error: 'No captains provided.' });
+  }
+
+  const assignmentMode = body.playerAssignmentMode === 'assign' ? 'assign' : 'pool';
+  const defaultBasePrice = Math.max(50, Number(body.defaultBasePrice) || 500);
+
+  // Load existing players once for duplicate checking
+  const { data: existingPlayers } = await supabaseAdmin.from('players').select('id, name, status');
+  const playerByNameLower = new Map<string, { id: string; name: string; status: string }>();
+  for (const p of existingPlayers ?? []) {
+    playerByNameLower.set(String(p.name).trim().toLowerCase(), p);
+  }
+
+  // Load existing profiles & auth.users so we prevent orphan auth collisions and username duplicates
+  const [{ data: existingProfiles }, { data: authListData }] = await Promise.all([
+    supabaseAdmin.from('profiles').select('id, email, username, invite_token, role'),
+    supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
+  ]);
+
+  const profileByEmailLower = new Map<
+    string,
+    { id: string; email: string; username: string | null; invite_token: string | null; role: string }
+  >();
+  const usedUsernameByOtherId = new Map<string, string>();
+  for (const prof of existingProfiles ?? []) {
+    profileByEmailLower.set(String(prof.email).trim().toLowerCase(), prof);
+    if (prof.username) {
+      usedUsernameByOtherId.set(String(prof.username).trim().toLowerCase(), prof.id);
+    }
+  }
+
+  const authIdByEmailLower = new Map<string, string>();
+  for (const au of authListData?.users ?? []) {
+    if (au.email) {
+      authIdByEmailLower.set(au.email.trim().toLowerCase(), au.id);
+    }
+  }
+
+  const provisioned: Array<{
+    id: string;
+    captainName: string;
+    teamName: string;
+    email: string;
+    username: string;
+    password: string;
+    inviteToken: string;
+    playerNames: string[];
+    emailStatus: 'sent' | 'rate_limited' | 'failed';
+    emailError?: string;
+  }> = [];
+
+  const originHeader = String(req.headers?.origin || '').trim();
+  const basePortalUrl = originHeader || 'https://kpfs-premiere-league-2027.vercel.app';
+
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpPort = Number(process.env.SMTP_PORT || 587);
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS?.trim();
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+
+  const smtpTransport =
+    smtpHost && smtpUser && smtpPass
+      ? nodemailer.createTransport({
+          host: smtpHost,
+          port: smtpPort,
+          secure: smtpPort === 465,
+          auth: { user: smtpUser, pass: smtpPass },
+        })
+      : null;
+
+  let totalPlayersAdded = 0;
+
+  for (let i = 0; i < body.captains.length; i += 1) {
+    const item = body.captains[i];
+    const email = String(item.email || '').trim().toLowerCase();
+    const captainName = String(item.captainName || '').trim();
+    if (!email || !captainName) continue;
+
+    const teamName = String(item.teamName || `${captainName} XI`).trim();
+    const baseUsername =
+      String(item.username || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, '.')
+        .replace(/[^a-z0-9._-]/g, '') || email.split('@')[0];
+
+    const password = String(item.password || '').trim() || `Kpfs@${crypto.randomInt(1000, 9999)}`;
+    const startingPurse = Math.max(0, Number(item.startingPurse) || 1000000);
+    const teamColor = item.teamColor || TEAM_COLORS[i % TEAM_COLORS.length];
+    const teamCode = makeTeamCode(teamName);
+
+    const existingProf = profileByEmailLower.get(email);
+    const existingAuthId = existingProf?.id || authIdByEmailLower.get(email);
+
+    let captainId: string;
+    const inviteToken = existingProf?.invite_token || crypto.randomBytes(10).toString('hex');
+
+    if (existingAuthId) {
+      captainId = existingAuthId;
+      // Only update password/metadata for Captains ('user'), never overwrite Admin/Roulette passwords
+      if (!existingProf || existingProf.role === 'user') {
+        const { error: updErr } = await supabaseAdmin.auth.admin.updateUserById(captainId, {
+          password,
+          email_confirm: true,
+          user_metadata: {
+            display_name: captainName,
+            team_name: teamName,
+            role: 'user',
+          },
+        });
+        if (updErr) {
+          return res.status(400).json({
+            error: `Failed updating credentials for ${email}: ${updErr.message}`,
+          });
+        }
+      }
+    } else {
+      // Create confirmed Auth account WITH exact Admin-created password so login works immediately
+      const { data: createdAuth, error: createErr } = await supabaseAdmin.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: {
+          display_name: captainName,
+          team_name: teamName,
+          role: 'user',
+        },
+      });
+      if (createErr || !createdAuth.user) {
+        return res.status(400).json({
+          error: `Failed creating account for ${email}: ${createErr?.message ?? 'Unknown error'}`,
+        });
+      }
+      captainId = createdAuth.user.id;
+      authIdByEmailLower.set(email, captainId);
+    }
+
+    // Guarantee unique username (never fails on idx_profiles_username_lower)
+    let username = baseUsername;
+    const ownerOfBase = usedUsernameByOtherId.get(username);
+    if (ownerOfBase && ownerOfBase !== captainId) {
+      username = `${baseUsername}.${crypto.randomInt(10, 99)}`;
+    }
+    usedUsernameByOtherId.set(username, captainId);
+
+    const { error: profUpsertErr } = await supabaseAdmin.from('profiles').upsert(
+      {
+        id: captainId,
+        email,
+        display_name: captainName,
+        team_name: teamName,
+        team_code: teamCode,
+        team_color: teamColor,
+        username,
+        invite_token: inviteToken,
+        invited_at: new Date().toISOString(),
+        role: existingProf?.role === 'admin' ? 'admin' : existingProf?.role === 'roulette' ? 'roulette' : 'user',
+        approved: true,
+        ...(existingProf ? {} : { profile_completed: false }),
+        total_purse: startingPurse,
+        remaining_purse: startingPurse,
+      },
+      { onConflict: 'id' }
+    );
+
+    if (profUpsertErr) {
+      return res.status(400).json({
+        error: `Failed saving profile for ${email}: ${profUpsertErr.message}`,
+      });
+    }
+
+    // Trigger real direct Invite Email (keeps password intact!)
+    let emailStatus: 'sent' | 'rate_limited' | 'failed' = 'failed';
+    let emailError: string | undefined;
+    const portalInviteUrl = `${basePortalUrl}/?invite=${encodeURIComponent(inviteToken)}`;
+
+    if (smtpTransport) {
+      try {
+        await smtpTransport.sendMail({
+          from: process.env.SMTP_FROM || `"KPFS Premiere League 2027" <${smtpUser}>`,
+          to: email,
+          subject: `Captain Portal Invite — ${teamName} (KPFS Premiere League 2027)`,
+          html: buildInviteHtml({
+            captainName,
+            teamName,
+            username,
+            password,
+            actionLink: portalInviteUrl,
+            portalLink: basePortalUrl,
+          }),
+        });
+        emailStatus = 'sent';
+      } catch (err) {
+        emailStatus = 'failed';
+        emailError = err instanceof Error ? err.message : 'SMTP error';
+      }
+    } else if (resendApiKey) {
+      try {
+        const resendRes = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendApiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: process.env.RESEND_FROM_EMAIL || 'KPFS Auction <onboarding@resend.dev>',
+            to: [email],
+            subject: `Captain Portal Invite — ${teamName} (KPFS Premiere League 2027)`,
+            html: buildInviteHtml({
+              captainName,
+              teamName,
+              username,
+              password,
+              actionLink: portalInviteUrl,
+              portalLink: basePortalUrl,
+            }),
+          }),
+        });
+        if (resendRes.ok) {
+          emailStatus = 'sent';
+        } else {
+          emailStatus = 'failed';
+          emailError = await resendRes.text();
+        }
+      } catch (err) {
+        emailStatus = 'failed';
+        emailError = err instanceof Error ? err.message : 'Resend API error';
+      }
+    } else {
+      // Never trigger Supabase Reset Password email — Captains sign in directly using the password shown in their invite.
+      emailStatus = 'failed';
+      emailError =
+        'Email relay (SMTP_HOST/SMTP_USER/SMTP_PASS or RESEND_API_KEY) not configured on Vercel. Share credentials via Copy / WhatsApp / Email App.';
+    }
+
+    const cleanPlayers = (item.playerNames ?? [])
+      .map((n) => String(n || '').trim())
+      .filter(Boolean);
+
+    for (const pName of cleanPlayers) {
+      const key = pName.toLowerCase();
+      const foundPlayer = playerByNameLower.get(key);
+      if (!foundPlayer) {
+        const { data: insertedPlayer, error: pErr } = await supabaseAdmin
+          .from('players')
+          .insert({
+            name: pName,
+            role: 'All-Rounder',
+            tier: 'Set 1',
+            country: 'India',
+            base_price: defaultBasePrice,
+            matches: 0,
+            runs: 0,
+            wickets: 0,
+            strike_rate: 130,
+            economy: 0,
+            status: assignmentMode === 'assign' ? 'sold' : 'available',
+            sold_to_user_id: assignmentMode === 'assign' ? captainId : null,
+            sold_price: assignmentMode === 'assign' ? 0 : null,
+            sold_at: assignmentMode === 'assign' ? new Date().toISOString() : null,
+          })
+          .select('id, name, status')
+          .single();
+
+        if (!pErr && insertedPlayer) {
+          playerByNameLower.set(key, insertedPlayer);
+          totalPlayersAdded += 1;
+        }
+      } else if (assignmentMode === 'assign' && foundPlayer.status === 'available') {
+        await supabaseAdmin
+          .from('players')
+          .update({
+            status: 'sold',
+            sold_to_user_id: captainId,
+            sold_price: 0,
+            sold_at: new Date().toISOString(),
+          })
+          .eq('id', foundPlayer.id);
+      }
+    }
+
+    provisioned.push({
+      id: captainId,
+      captainName,
+      teamName,
+      email,
+      username,
+      password,
+      inviteToken,
+      playerNames: cleanPlayers,
+      emailStatus,
+      emailError,
+    });
+  }
+
+  return res.status(200).json({
+    ok: true,
+    captains: provisioned,
+    totalPlayersAdded,
+  });
+}

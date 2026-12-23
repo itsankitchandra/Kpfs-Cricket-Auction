@@ -1,0 +1,1305 @@
+import {
+  AdminSnapshot,
+  AuctionAdminState,
+  AuctionPublicState,
+  AuctionSettings,
+  BidRecord,
+  InvitedPlayerResult,
+  InvitePreview,
+  LobbyReadiness,
+  Player,
+  PlayerCategory,
+  PlayerRegistration,
+  PlayerRole,
+  Profile,
+  ProvisionedCaptainResult,
+  PublicBroadcastSnapshot,
+  RouletteOperatorSnapshot,
+  RouletteSlotItem,
+  UserSnapshot,
+} from '../types/auction';
+import { DEFAULT_SETTINGS } from '../utils/auctionLogic';
+import { createBudgetConfig, DEFAULT_BUDGET_CONFIG } from '../utils/calc';
+import {
+  AuctionBackendAdapter,
+  CreateBidderInput,
+  ProvisionCaptainsInput,
+  PublicPlayerRegistrationInput,
+  RoulettePreviewSyncPayload,
+} from './auctionBackend';
+import { supabase } from './supabaseClient';
+
+function mapProfile(row: Record<string, unknown>): Profile {
+  return {
+    id: String(row.id),
+    email: String(row.email ?? ''),
+    username: row.username ? String(row.username) : undefined,
+    inviteToken: row.invite_token ? String(row.invite_token) : undefined,
+    displayName: String(row.display_name ?? ''),
+    teamName: String(row.team_name ?? ''),
+    teamCode: String(row.team_code ?? 'TEAM'),
+    teamColor: String(row.team_color ?? '#0DC0E8'),
+    role: row.role === 'admin' ? 'admin' : row.role === 'roulette' ? 'roulette' : 'user',
+    approved: Boolean(row.approved ?? true),
+    profileCompleted: row.profile_completed !== undefined ? Boolean(row.profile_completed) : true,
+    totalPurse: Number(row.total_purse ?? 0),
+    remainingPurse: Number(row.remaining_purse ?? 0),
+    createdAt: row.created_at ? String(row.created_at) : undefined,
+  };
+}
+
+function mapPlayer(row: Record<string, unknown>): Player {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    role: (row.role as Player['role']) ?? 'Batter',
+    category: row.category === 'Girls' ? 'Girls' : 'Boys',
+    tier: String(row.tier ?? 'Set 1'),
+    country: row.country ? String(row.country) : undefined,
+    basePrice: Number(row.base_price ?? 500),
+    photoUrl: row.photo_url ? String(row.photo_url) : undefined,
+    stats: {
+      matches: Number(row.matches ?? 0),
+      runs: Number(row.runs ?? 0),
+      wickets: Number(row.wickets ?? 0),
+      strikeRate: Number(row.strike_rate ?? 0),
+      economy: Number(row.economy ?? 0),
+    },
+    status: (row.status as Player['status']) ?? 'available',
+    soldToUserId: row.sold_to_user_id ? String(row.sold_to_user_id) : null,
+    soldPrice: row.sold_price !== null && row.sold_price !== undefined ? Number(row.sold_price) : null,
+    soldAt: row.sold_at ? String(row.sold_at) : null,
+  };
+}
+
+function mapSettings(row: Record<string, unknown> | null): AuctionSettings {
+  if (!row) return DEFAULT_SETTINGS;
+  const rawSponsors = Array.isArray(row.sponsors)
+    ? (row.sponsors as AuctionSettings['sponsors'])
+    : DEFAULT_SETTINGS.sponsors;
+  const visibleSponsors = rawSponsors.filter((s) => s.id !== '__kpfs_category_rules__');
+  const markerSponsor = rawSponsors.find((s) => s.id === '__kpfs_category_rules__');
+
+  let parsedRules = DEFAULT_BUDGET_CONFIG;
+  if (row.category_rules && typeof row.category_rules === 'object') {
+    parsedRules = createBudgetConfig(row.category_rules as Record<string, unknown>);
+  } else if (markerSponsor?.name) {
+    try {
+      parsedRules = createBudgetConfig(JSON.parse(markerSponsor.name));
+    } catch {
+      parsedRules = DEFAULT_BUDGET_CONFIG;
+    }
+  } else if (row.max_squad_size) {
+    parsedRules = createBudgetConfig({ squadSize: Number(row.max_squad_size) });
+  }
+
+  return {
+    auctionName: String(row.auction_name ?? DEFAULT_SETTINGS.auctionName),
+    currencyLabel: String(row.currency_label ?? '₹'),
+    timerDuration: Number(row.timer_duration ?? 30),
+    autoResetLast5s: Boolean(row.auto_reset_last_5s ?? true),
+    autoResetSeconds: Number(row.auto_reset_seconds ?? 10),
+    defaultBasePrice: Number(row.default_base_price ?? parsedRules.categories.Boys.basePrice),
+    minSquadSize: Number(row.min_squad_size ?? DEFAULT_SETTINGS.minSquadSize),
+    maxSquadSize: Number(row.max_squad_size ?? parsedRules.squadSize),
+    auctionTheme: (row.auction_theme as AuctionSettings['auctionTheme']) ?? 'classic',
+    overlayTheme: (row.overlay_theme as AuctionSettings['overlayTheme']) ?? 'ribbon',
+    orderMode: (row.order_mode as AuctionSettings['orderMode']) ?? 'random',
+    autoNextPlayer: Boolean(row.auto_next_player ?? false),
+    showSponsor: Boolean(row.show_sponsor ?? true),
+    sponsors: visibleSponsors,
+    slabs: Array.isArray(row.slabs)
+      ? (row.slabs as AuctionSettings['slabs'])
+      : DEFAULT_SETTINGS.slabs,
+    categoryRules: parsedRules,
+  };
+}
+
+function mapPublicStage(row: Record<string, unknown> | null): AuctionPublicState {
+  if (!row) {
+    return {
+      activePlayerId: null,
+      status: 'waiting',
+      currentBid: 0,
+      bidCount: 0,
+      roundStartedAt: null,
+      roundEndsAt: null,
+      pausedRemainingSeconds: null,
+      rouletteSpinId: null,
+      roulettePlayerId: null,
+      roulettePocketColor: null,
+      rouletteSlots: [],
+      rouletteStartedAt: null,
+      rouletteOpen: false,
+      rouletteCueAt: null,
+      highestBidderId: null,
+      highestBidderName: null,
+      highestBidderTeam: null,
+      highestBidderColor: null,
+    };
+  }
+  return {
+    activePlayerId: row.active_player_id ? String(row.active_player_id) : null,
+    status: (row.status as AuctionPublicState['status']) ?? 'waiting',
+    currentBid: Number(row.current_bid ?? 0),
+    bidCount: Number(row.bid_count ?? 0),
+    roundStartedAt: row.round_started_at ? String(row.round_started_at) : null,
+    roundEndsAt: row.round_ends_at ? String(row.round_ends_at) : null,
+    pausedRemainingSeconds:
+      row.paused_remaining_seconds !== null && row.paused_remaining_seconds !== undefined
+        ? Number(row.paused_remaining_seconds)
+        : null,
+    rouletteSpinId: row.roulette_spin_id ? String(row.roulette_spin_id) : null,
+    roulettePlayerId: row.roulette_player_id ? String(row.roulette_player_id) : null,
+    roulettePocketColor:
+      row.roulette_pocket_color === 'red' || row.roulette_pocket_color === 'black'
+        ? row.roulette_pocket_color
+        : null,
+    rouletteSlots: Array.isArray(row.roulette_slots)
+      ? (row.roulette_slots as RouletteSlotItem[])
+      : [],
+    rouletteStartedAt: row.roulette_started_at ? String(row.roulette_started_at) : null,
+    rouletteOpen: Boolean(row.roulette_open ?? false),
+    rouletteCueAt: row.roulette_cue_at ? String(row.roulette_cue_at) : null,
+    highestBidderId: row.highest_bidder_id ? String(row.highest_bidder_id) : null,
+    highestBidderName: row.highest_bidder_name ? String(row.highest_bidder_name) : null,
+    highestBidderTeam: row.highest_bidder_team ? String(row.highest_bidder_team) : null,
+    highestBidderColor: row.highest_bidder_color ? String(row.highest_bidder_color) : null,
+  };
+}
+
+function mapReadiness(raw: Record<string, unknown> | null): LobbyReadiness {
+  const captainsRaw = Array.isArray(raw?.captains)
+    ? (raw.captains as Record<string, unknown>[])
+    : [];
+  return {
+    totalCaptains: Number(raw?.total_captains ?? 0),
+    activeCaptains: Number(raw?.active_captains ?? 0),
+    pendingCaptains: Number(raw?.pending_captains ?? 0),
+    allReady: Boolean(raw?.all_ready ?? false),
+    captains: captainsRaw.map((c) => ({
+      id: String(c.id),
+      displayName: String(c.display_name ?? ''),
+      teamName: String(c.team_name ?? ''),
+      teamCode: String(c.team_code ?? ''),
+      teamColor: String(c.team_color ?? '#0DC0E8'),
+      isOnline: Boolean(c.is_online ?? false),
+      lastSeenAt: c.last_seen_at ? String(c.last_seen_at) : null,
+    })),
+  };
+}
+
+function mapRegistration(row: Record<string, unknown>): PlayerRegistration {
+  return {
+    id: String(row.id),
+    name: String(row.name ?? ''),
+    email: row.email ? String(row.email) : null,
+    phone: row.phone ? String(row.phone) : null,
+    role: (row.role as PlayerRole) ?? 'Batter',
+    category: row.category === 'Girls' ? 'Girls' : 'Boys',
+    tier: String(row.tier ?? 'Set 1'),
+    country: String(row.country ?? 'India'),
+    matches: Number(row.matches ?? 0),
+    runs: Number(row.runs ?? 0),
+    wickets: Number(row.wickets ?? 0),
+    strikeRate: Number(row.strike_rate ?? 130),
+    economy: Number(row.economy ?? 0),
+    photoUrl: row.photo_url ? String(row.photo_url) : null,
+    status: (row.status as PlayerRegistration['status']) ?? 'pending',
+    source: (row.source as PlayerRegistration['source']) ?? 'self',
+    inviteSentAt: row.invite_sent_at ? String(row.invite_sent_at) : null,
+    approvedPlayerId: row.approved_player_id ? String(row.approved_player_id) : null,
+    approvedAt: row.approved_at ? String(row.approved_at) : null,
+    createdAt: String(row.created_at ?? new Date().toISOString()),
+  };
+}
+
+class SupabaseBackend implements AuctionBackendAdapter {
+  readonly mode = 'supabase' as const;
+
+  private rouletteMirrorChannel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+  private rouletteMirrorJoined = false;
+  private pendingRoulettePayload: RoulettePreviewSyncPayload | null = null;
+  private rouletteSyncListeners = new Set<(payload: RoulettePreviewSyncPayload) => void>();
+
+  private ensureRouletteMirrorChannel() {
+    const client = this.requireClient();
+    if (this.rouletteMirrorChannel) return this.rouletteMirrorChannel;
+
+    this.rouletteMirrorJoined = false;
+    const channel = client
+      .channel('kpfs_roulette_live_mirror', {
+        config: { broadcast: { self: false } },
+      })
+      .on('broadcast', { event: 'wheel_sync' }, ({ payload }) => {
+        if (!payload || typeof payload !== 'object') return;
+        const p = payload as Partial<RoulettePreviewSyncPayload>;
+        const normalized: RoulettePreviewSyncPayload = {
+          pocketFilter: p.pocketFilter ?? 'all',
+          roleFilter: p.roleFilter ?? 'All',
+          dragDeg: Number(p.dragDeg ?? 0),
+          baseWheelDeg: p.baseWheelDeg !== undefined ? Number(p.baseWheelDeg) : undefined,
+          funSpin: p.funSpin ?? null,
+          liveSpin: p.liveSpin ?? null,
+        };
+        for (const listener of this.rouletteSyncListeners) {
+          listener(normalized);
+        }
+      })
+      .subscribe((status) => {
+        if (this.rouletteMirrorChannel !== channel) return;
+        if (status === 'SUBSCRIBED') {
+          this.rouletteMirrorJoined = true;
+          if (this.pendingRoulettePayload) {
+            const toSend = this.pendingRoulettePayload;
+            this.pendingRoulettePayload = null;
+            void channel.send({
+              type: 'broadcast',
+              event: 'wheel_sync',
+              payload: toSend,
+            });
+          }
+        } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          this.rouletteMirrorJoined = false;
+          this.rouletteMirrorChannel = null;
+        }
+      });
+
+    this.rouletteMirrorChannel = channel;
+    return channel;
+  }
+
+  private requireClient() {
+    if (!supabase) throw new Error('Supabase is not configured.');
+    return supabase;
+  }
+
+  async getSessionProfile(): Promise<Profile | null> {
+    const client = this.requireClient();
+    const { data: sessionData } = await client.auth.getSession();
+    const user = sessionData.session?.user;
+    if (!user) return null;
+
+    const { data, error } = await client
+      .from('profiles')
+      .select('*')
+      .eq('id', user.id)
+      .single();
+
+    if (error || !data) return null;
+    return mapProfile(data);
+  }
+
+  async signIn(identifier: string, password: string): Promise<Profile> {
+    const client = this.requireClient();
+    const cleanedId = identifier.trim().replace(/^@+/, '');
+    const { data: resolvedEmail, error: resolveErr } = await client.rpc('resolve_login_email', {
+      p_identifier: cleanedId,
+    });
+    const loginEmail =
+      !resolveErr && resolvedEmail
+        ? String(resolvedEmail)
+        : cleanedId.includes('@')
+          ? cleanedId.toLowerCase()
+          : '';
+
+    if (!loginEmail) {
+      throw new Error('No invited Captain or Admin account matches that Username or Email.');
+    }
+
+    const { data, error } = await client.auth.signInWithPassword({
+      email: loginEmail,
+      password,
+    });
+    if (error || !data.user) {
+      throw new Error(error?.message ?? 'Invalid login credentials.');
+    }
+    const { data: profileRow, error: profileErr } = await client
+      .from('profiles')
+      .select('*')
+      .eq('id', data.user.id)
+      .single();
+    if (profileErr || !profileRow) {
+      throw new Error(profileErr?.message ?? 'Profile record missing.');
+    }
+    return mapProfile(profileRow);
+  }
+
+  async getInvitePreview(token: string): Promise<InvitePreview> {
+    const client = this.requireClient();
+    const { data, error } = await client.rpc('get_invite_preview', { p_token: token });
+    if (error || !data) return { valid: false };
+    const row = data as Record<string, unknown>;
+    return {
+      valid: Boolean(row.valid),
+      displayName: row.display_name ? String(row.display_name) : undefined,
+      teamName: row.team_name ? String(row.team_name) : undefined,
+      username: row.username ? String(row.username) : undefined,
+      email: row.email ? String(row.email) : undefined,
+      approved: row.approved !== undefined ? Boolean(row.approved) : undefined,
+    };
+  }
+
+  async signOut(): Promise<void> {
+    const client = this.requireClient();
+    await client.auth.signOut();
+  }
+
+  async fetchAdminSnapshot(): Promise<AdminSnapshot> {
+    const client = this.requireClient();
+    const [settingsRes, stateRes, playersRes, profilesRes, bidsRes, regsRes] = await Promise.all([
+      client.from('auction_settings').select('*').eq('id', 1).single(),
+      client.from('auction_state').select('*').eq('id', 1).single(),
+      client.from('players').select('*').order('created_at', { ascending: false }),
+      client.from('profiles').select('*').order('created_at', { ascending: true }),
+      client.from('bids').select('*').order('created_at', { ascending: false }).limit(120),
+      client.from('player_registrations').select('*').order('created_at', { ascending: false }),
+    ]);
+
+    const stageRow = stateRes.data as Record<string, unknown> | null;
+    const stage: AuctionAdminState = {
+      ...mapPublicStage(stageRow),
+      highestBidderId: stageRow?.highest_bidder_id ? String(stageRow.highest_bidder_id) : null,
+    };
+
+    const bids: BidRecord[] = (bidsRes.data ?? []).map((b: Record<string, unknown>) => ({
+      id: String(b.id),
+      playerId: String(b.player_id),
+      userId: String(b.user_id),
+      amount: Number(b.amount),
+      createdAt: String(b.created_at),
+    }));
+
+    return {
+      settings: mapSettings(settingsRes.data as Record<string, unknown> | null),
+      stage,
+      players: (playersRes.data ?? []).map((p) => mapPlayer(p as Record<string, unknown>)),
+      profiles: (profilesRes.data ?? []).map((u) => mapProfile(u as Record<string, unknown>)),
+      bids,
+      registrations: (regsRes.data ?? []).map((r) => mapRegistration(r as Record<string, unknown>)),
+    };
+  }
+
+  subscribeAdmin(onUpdate: () => void): () => void {
+    const client = this.requireClient();
+    const channel = client
+      .channel('kpfs_admin_live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_state' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bids' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'player_registrations' }, onUpdate)
+      .subscribe();
+
+    return () => {
+      void client.removeChannel(channel);
+    };
+  }
+
+  async pushPlayerLive(playerId: string, startLive = false): Promise<void> {
+    const { error } = await this.requireClient().rpc('admin_push_player', {
+      p_player_id: playerId,
+      p_start_live: startLive,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async startBidding(): Promise<void> {
+    const { error } = await this.requireClient().rpc('admin_start_bidding');
+    if (error) throw new Error(error.message);
+  }
+
+  async pauseBidding(): Promise<void> {
+    const { error } = await this.requireClient().rpc('admin_pause_bidding');
+    if (error) throw new Error(error.message);
+  }
+
+  async resumeBidding(): Promise<void> {
+    const { error } = await this.requireClient().rpc('admin_resume_bidding');
+    if (error) throw new Error(error.message);
+  }
+
+  async undoLastBid(): Promise<void> {
+    const { error } = await this.requireClient().rpc('admin_undo_last_bid');
+    if (error) throw new Error(error.message);
+  }
+
+  async markVerdictNow(verdict: 'sold' | 'unsold'): Promise<void> {
+    const client = this.requireClient();
+    if (verdict === 'sold') {
+      const { error } = await client.rpc('finalize_expired_round');
+      if (error) throw new Error(error.message);
+      return;
+    }
+    const { data: stateRow, error: stateErr } = await client
+      .from('auction_state')
+      .select('*')
+      .eq('id', 1)
+      .single();
+    if (stateErr) throw new Error(stateErr.message);
+
+    if (stateRow?.active_player_id) {
+      const { error: pErr } = await client
+        .from('players')
+        .update({ status: 'unsold', sold_to_user_id: null, sold_price: null, sold_at: null })
+        .eq('id', stateRow.active_player_id);
+      if (pErr) throw new Error(pErr.message);
+
+      const { error: sErr } = await client
+        .from('auction_state')
+        .update({
+          status: 'unsold',
+          highest_bidder_id: null,
+          current_bid: 0,
+          bid_count: 0,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', 1);
+      if (sErr) throw new Error(sErr.message);
+    }
+  }
+
+  async finalizeExpiredRound(): Promise<void> {
+    await this.requireClient().rpc('finalize_expired_round');
+  }
+
+  async addPlayer(player: Omit<Player, 'id' | 'status'>): Promise<void> {
+    const baseRow = {
+      name: player.name,
+      role: player.role,
+      tier: player.tier,
+      country: player.country ?? 'India',
+      base_price: player.basePrice,
+      matches: player.stats.matches,
+      runs: player.stats.runs,
+      wickets: player.stats.wickets,
+      strike_rate: player.stats.strikeRate,
+      economy: player.stats.economy,
+      photo_url: player.photoUrl ?? null,
+      status: 'available',
+    };
+    const client = this.requireClient();
+    const { error } = await client
+      .from('players')
+      .insert({ ...baseRow, category: player.category ?? 'Boys' });
+    if (error && /category/i.test(error.message)) {
+      const { error: retryErr } = await client.from('players').insert(baseRow);
+      if (retryErr) throw new Error(retryErr.message);
+      return;
+    }
+    if (error) throw new Error(error.message);
+  }
+
+  async updatePlayer(playerId: string, updates: Partial<Player>): Promise<void> {
+    const payload: Record<string, unknown> = {};
+    if (updates.name !== undefined) payload.name = updates.name;
+    if (updates.role !== undefined) payload.role = updates.role;
+    if (updates.category !== undefined) payload.category = updates.category;
+    if (updates.tier !== undefined) payload.tier = updates.tier;
+    if (updates.country !== undefined) payload.country = updates.country;
+    if (updates.basePrice !== undefined) payload.base_price = updates.basePrice;
+    if (updates.photoUrl !== undefined) payload.photo_url = updates.photoUrl ?? null;
+    if (updates.status !== undefined) payload.status = updates.status;
+    if (updates.stats) {
+      payload.matches = updates.stats.matches;
+      payload.runs = updates.stats.runs;
+      payload.wickets = updates.stats.wickets;
+      payload.strike_rate = updates.stats.strikeRate;
+      payload.economy = updates.stats.economy;
+    }
+    const client = this.requireClient();
+    const { error } = await client.from('players').update(payload).eq('id', playerId);
+    if (error && /category/i.test(error.message) && 'category' in payload) {
+      delete payload.category;
+      const { error: retryErr } = await client.from('players').update(payload).eq('id', playerId);
+      if (retryErr) throw new Error(retryErr.message);
+      return;
+    }
+    if (error) throw new Error(error.message);
+  }
+
+  async deletePlayer(playerId: string): Promise<void> {
+    const client = this.requireClient();
+    await client.rpc('admin_revert_sold_player', { p_player_id: playerId });
+    const { error } = await client.from('players').delete().eq('id', playerId);
+    if (error) throw new Error(error.message);
+  }
+
+  async bulkImportPlayers(players: Omit<Player, 'id' | 'status'>[]): Promise<void> {
+    const rows = players.map((p) => ({
+      name: p.name,
+      role: p.role,
+      tier: p.tier,
+      country: p.country ?? 'India',
+      base_price: p.basePrice,
+      matches: p.stats.matches,
+      runs: p.stats.runs,
+      wickets: p.stats.wickets,
+      strike_rate: p.stats.strikeRate,
+      economy: p.stats.economy,
+      photo_url: p.photoUrl ?? null,
+      status: 'available',
+    }));
+    const { error } = await this.requireClient().from('players').insert(rows);
+    if (error) throw new Error(error.message);
+  }
+
+  async reAuctionUnsold(playerIds?: string[]): Promise<void> {
+    const client = this.requireClient();
+    let query = client.from('players').update({ status: 'available' }).eq('status', 'unsold');
+    if (playerIds && playerIds.length > 0) {
+      query = query.in('id', playerIds);
+    }
+    const { error } = await query;
+    if (error) throw new Error(error.message);
+  }
+
+  async createBidderAccount(input: CreateBidderInput): Promise<void> {
+    await this.provisionCaptains({
+      captains: [
+        {
+          captainName: input.displayName,
+          email: input.email,
+          username: input.email.split('@')[0],
+          password: `Kpfs@${Math.floor(1000 + Math.random() * 9000)}`,
+          teamName: input.teamName,
+          teamColor: input.teamColor,
+          startingPurse: input.startingPurse,
+          playerNames: [],
+        },
+      ],
+      playerAssignmentMode: 'pool',
+    });
+  }
+
+  private async callAdminApi<T>(endpoint: string, payload: unknown): Promise<T> {
+    const client = this.requireClient();
+
+    const getFreshToken = async (forceRefresh: boolean): Promise<string | null> => {
+      if (forceRefresh) {
+        const { data } = await client.auth.refreshSession();
+        if (data.session?.access_token) return data.session.access_token;
+      }
+      const { data: sessionData } = await client.auth.getSession();
+      const session = sessionData.session;
+      if (!session) return null;
+      const expiresAtMs = (session.expires_at ?? 0) * 1000;
+      if (!expiresAtMs || expiresAtMs - Date.now() < 60_000) {
+        const { data: refreshed } = await client.auth.refreshSession();
+        if (refreshed.session?.access_token) return refreshed.session.access_token;
+      }
+      return session.access_token;
+    };
+
+    const accessToken = await getFreshToken(false);
+    if (!accessToken) {
+      throw new Error('Admin session expired. Please Sign Out and sign in again.');
+    }
+
+    const doFetch = (token: string) =>
+      fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+    let response = await doFetch(accessToken);
+    if (response.status === 401) {
+      const retryToken = await getFreshToken(true);
+      if (retryToken) {
+        response = await doFetch(retryToken);
+      }
+    }
+
+    const json = (await response.json()) as T & { ok?: boolean; error?: string };
+    if (!response.ok || json.ok === false) {
+      if (response.status === 401) {
+        throw new Error('Session expired — please Sign Out and sign back in as Admin.');
+      }
+      throw new Error(json.error ?? 'Admin request failed.');
+    }
+    return json;
+  }
+
+  async provisionCaptains(input: ProvisionCaptainsInput): Promise<ProvisionedCaptainResult[]> {
+    const json = await this.callAdminApi<{ ok?: boolean; captains?: ProvisionedCaptainResult[] }>(
+      '/api/provision-captains',
+      input
+    );
+    if (!json.captains) {
+      throw new Error('Failed to provision Captain accounts.');
+    }
+    return json.captains;
+  }
+
+  async invitePlayers(
+    players: { name: string; email: string; role?: string; tier?: string }[]
+  ): Promise<InvitedPlayerResult[]> {
+    const json = await this.callAdminApi<{ ok?: boolean; players?: InvitedPlayerResult[] }>(
+      '/api/invite-players',
+      { players }
+    );
+    if (!json.players) {
+      throw new Error('Failed to send Player invitations.');
+    }
+    return json.players;
+  }
+
+  async approvePlayerRegistration(regId: string): Promise<string> {
+    const { data, error } = await this.requireClient().rpc('admin_approve_player_registration', {
+      p_reg_id: regId,
+    });
+    if (error) throw new Error(error.message);
+    return String(data ?? '');
+  }
+
+  async approveAllPlayerRegistrations(): Promise<number> {
+    const { data, error } = await this.requireClient().rpc('admin_approve_all_player_registrations');
+    if (error) throw new Error(error.message);
+    return Number(data ?? 0);
+  }
+
+  async rejectPlayerRegistration(regId: string): Promise<void> {
+    const { error } = await this.requireClient().rpc('admin_reject_player_registration', {
+      p_reg_id: regId,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async deletePlayerRegistrations(regIds: string[]): Promise<void> {
+    if (regIds.length === 0) return;
+    const { error } = await this.requireClient()
+      .from('player_registrations')
+      .delete()
+      .in('id', regIds);
+    if (error) throw new Error(error.message);
+  }
+
+  async deleteCaptain(userId: string): Promise<void> {
+    await this.callAdminApi('/api/delete-captain', { userId });
+  }
+
+  async updateBidderProfile(userId: string, updates: Partial<Profile>): Promise<void> {
+    const payload: Record<string, unknown> = {};
+    if (updates.approved !== undefined) payload.approved = updates.approved;
+    if (updates.totalPurse !== undefined) payload.total_purse = updates.totalPurse;
+    if (updates.remainingPurse !== undefined) payload.remaining_purse = updates.remainingPurse;
+    if (updates.teamName !== undefined) payload.team_name = updates.teamName;
+    if (updates.displayName !== undefined) payload.display_name = updates.displayName;
+    const { error } = await this.requireClient().from('profiles').update(payload).eq('id', userId);
+    if (error) throw new Error(error.message);
+  }
+
+  async revertSoldPlayer(playerId: string): Promise<void> {
+    const { error } = await this.requireClient().rpc('admin_revert_sold_player', {
+      p_player_id: playerId,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async assignManualPurchase(input: {
+    teamId: string;
+    playerName: string;
+    category: PlayerCategory;
+    price: number;
+  }): Promise<void> {
+    const client = this.requireClient();
+    const { data: teamProfile, error: profErr } = await client
+      .from('profiles')
+      .select('id, remaining_purse')
+      .eq('id', input.teamId)
+      .single();
+    if (profErr || !teamProfile) {
+      throw new Error(profErr?.message ?? 'Target team/captain not found.');
+    }
+
+    const baseRow = {
+      name: input.playerName.trim(),
+      role: 'All-Rounder' as const,
+      tier: 'Set 1',
+      country: 'India',
+      base_price: input.price,
+      matches: 0,
+      runs: 0,
+      wickets: 0,
+      strike_rate: 130,
+      economy: 0,
+      status: 'sold' as const,
+      sold_to_user_id: input.teamId,
+      sold_price: input.price,
+      sold_at: new Date().toISOString(),
+    };
+
+    const { error: insErr } = await client
+      .from('players')
+      .insert({ ...baseRow, category: input.category });
+    if (insErr && /category/i.test(insErr.message)) {
+      const { error: retryErr } = await client.from('players').insert(baseRow);
+      if (retryErr) throw new Error(retryErr.message);
+    } else if (insErr) {
+      throw new Error(insErr.message);
+    }
+
+    const nextRem = Math.max(0, Number(teamProfile.remaining_purse ?? 0) - input.price);
+    const { error: updErr } = await client
+      .from('profiles')
+      .update({ remaining_purse: nextRem })
+      .eq('id', input.teamId);
+    if (updErr) throw new Error(updErr.message);
+  }
+
+  async updateSoldPurchase(
+    playerId: string,
+    updates: { playerName: string; category: PlayerCategory; price: number }
+  ): Promise<void> {
+    const client = this.requireClient();
+    const { data: existing, error: fetchErr } = await client
+      .from('players')
+      .select('id, sold_to_user_id, sold_price')
+      .eq('id', playerId)
+      .single();
+    if (fetchErr || !existing) {
+      throw new Error(fetchErr?.message ?? 'Sold player record not found.');
+    }
+
+    const oldPrice = Number(existing.sold_price ?? 0);
+    const delta = updates.price - oldPrice;
+    const ownerId = existing.sold_to_user_id ? String(existing.sold_to_user_id) : null;
+
+    const patch: Record<string, unknown> = {
+      name: updates.playerName.trim(),
+      sold_price: updates.price,
+      category: updates.category,
+    };
+    const { error: updErr } = await client.from('players').update(patch).eq('id', playerId);
+    if (updErr && /category/i.test(updErr.message)) {
+      delete patch.category;
+      const { error: retryErr } = await client.from('players').update(patch).eq('id', playerId);
+      if (retryErr) throw new Error(retryErr.message);
+    } else if (updErr) {
+      throw new Error(updErr.message);
+    }
+
+    if (ownerId && delta !== 0) {
+      const { data: owner } = await client
+        .from('profiles')
+        .select('remaining_purse')
+        .eq('id', ownerId)
+        .single();
+      if (owner) {
+        await client
+          .from('profiles')
+          .update({ remaining_purse: Math.max(0, Number(owner.remaining_purse ?? 0) - delta) })
+          .eq('id', ownerId);
+      }
+    }
+  }
+
+  async applyTeamBudget(teamBudget: number): Promise<void> {
+    const client = this.requireClient();
+    const cleanBudget = Math.max(0, Number(teamBudget) || 0);
+    const { error: rpcErr } = await client.rpc('admin_apply_team_budget', {
+      p_team_budget: cleanBudget,
+    });
+    if (!rpcErr) return;
+
+    // Fallback when RPC migration hasn't run yet: recalculate remaining_purse cleanly per team
+    const [{ data: captains }, { data: soldRows }] = await Promise.all([
+      client.from('profiles').select('id').eq('role', 'user'),
+      client.from('players').select('sold_to_user_id, sold_price').eq('status', 'sold'),
+    ]);
+
+    const spentByTeam = new Map<string, number>();
+    for (const row of soldRows ?? []) {
+      if (row.sold_to_user_id) {
+        const key = String(row.sold_to_user_id);
+        spentByTeam.set(key, (spentByTeam.get(key) ?? 0) + Number(row.sold_price ?? 0));
+      }
+    }
+
+    for (const c of captains ?? []) {
+      const spent = spentByTeam.get(String(c.id)) ?? 0;
+      await client
+        .from('profiles')
+        .update({
+          total_purse: cleanBudget,
+          remaining_purse: cleanBudget - spent,
+        })
+        .eq('id', c.id);
+    }
+  }
+
+  async updateSettings(settings: AuctionSettings, applyBudgetToTeams = false): Promise<void> {
+    const rules = createBudgetConfig(settings.categoryRules ?? DEFAULT_BUDGET_CONFIG);
+    const visibleSponsors = (settings.sponsors ?? []).filter(
+      (s) => s.id !== '__kpfs_category_rules__'
+    );
+    const syncedSponsors = [
+      ...visibleSponsors,
+      { id: '__kpfs_category_rules__', name: JSON.stringify(rules) },
+    ];
+
+    const baseUpdate: Record<string, unknown> = {
+      auction_name: settings.auctionName,
+      currency_label: settings.currencyLabel,
+      timer_duration: settings.timerDuration,
+      auto_reset_last_5s: settings.autoResetLast5s,
+      auto_reset_seconds: settings.autoResetSeconds,
+      default_base_price: settings.defaultBasePrice,
+      min_squad_size: settings.minSquadSize,
+      max_squad_size: rules.squadSize,
+      auction_theme: settings.auctionTheme,
+      overlay_theme: settings.overlayTheme,
+      order_mode: settings.orderMode,
+      auto_next_player: settings.autoNextPlayer,
+      show_sponsor: settings.showSponsor,
+      sponsors: syncedSponsors,
+      slabs: settings.slabs,
+      updated_at: new Date().toISOString(),
+    };
+
+    const client = this.requireClient();
+    const { error } = await client
+      .from('auction_settings')
+      .update({ ...baseUpdate, category_rules: rules })
+      .eq('id', 1);
+
+    if (error && /category_rules/i.test(error.message)) {
+      const { error: retryErr } = await client
+        .from('auction_settings')
+        .update(baseUpdate)
+        .eq('id', 1);
+      if (retryErr) throw new Error(retryErr.message);
+    } else if (error) {
+      throw new Error(error.message);
+    }
+
+    if (applyBudgetToTeams) {
+      await this.applyTeamBudget(rules.teamBudget);
+    }
+  }
+
+  async applyBoosterPenalty(userId: string, delta: number): Promise<void> {
+    const { error } = await this.requireClient().rpc('admin_booster_penalty', {
+      p_user_id: userId,
+      p_delta: delta,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async placeBidForTeam(userId: string, amount: number): Promise<{ ok: boolean; error?: string }> {
+    const { error } = await this.requireClient().rpc('admin_place_bid_for_team', {
+      p_user_id: userId,
+      p_amount: amount,
+    });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  }
+
+  async fetchPublicBroadcastSnapshot(): Promise<PublicBroadcastSnapshot> {
+    const { data, error } = await this.requireClient().rpc('get_public_broadcast_snapshot');
+    if (error || !data) {
+      throw new Error(error?.message ?? 'Failed to fetch broadcast state');
+    }
+    const payload = data as Record<string, unknown>;
+    const settingsRow = (payload.settings ?? null) as Record<string, unknown> | null;
+    const stageRow = (payload.stage ?? null) as Record<string, unknown> | null;
+    const playerRow = (payload.active_player ?? null) as Record<string, unknown> | null;
+    const countsObj = (payload.counts ?? {}) as Record<string, unknown>;
+    const rawTeams = Array.isArray(payload.teams) ? (payload.teams as Record<string, unknown>[]) : [];
+    const rawPlayers = Array.isArray(payload.players)
+      ? (payload.players as Record<string, unknown>[])
+      : [];
+
+    return {
+      settings: mapSettings(settingsRow),
+      stage: mapPublicStage(stageRow),
+      activePlayer: playerRow ? mapPlayer(playerRow) : null,
+      counts: {
+        total: Number(countsObj.total ?? 0),
+        available: Number(countsObj.available ?? 0),
+        sold: Number(countsObj.sold ?? 0),
+        unsold: Number(countsObj.unsold ?? 0),
+      },
+      teams: rawTeams.map((t) => ({
+        id: String(t.id),
+        teamName: String(t.team_name ?? ''),
+        teamCode: String(t.team_code ?? ''),
+        teamColor: String(t.team_color ?? '#0DC0E8'),
+        captainName: String(t.captain_name ?? ''),
+        totalPurse: Number(t.total_purse ?? 0),
+        remainingPurse: Number(t.remaining_purse ?? 0),
+        squadCount: Number(t.squad_count ?? 0),
+      })),
+      players: rawPlayers.map((p) => mapPlayer(p)),
+    };
+  }
+
+  subscribePublicBroadcast(onUpdate: () => void): () => void {
+    const client = this.requireClient();
+    const uid = Math.random().toString(36).slice(2, 8);
+    const channel = client
+      .channel(`kpfs_public_broadcast_${uid}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_public_state' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, onUpdate)
+      .subscribe();
+
+    return () => {
+      void client.removeChannel(channel);
+    };
+  }
+
+  broadcastRoulettePreview(payload: RoulettePreviewSyncPayload): void {
+    try {
+      const channel = this.ensureRouletteMirrorChannel();
+      if (this.rouletteMirrorJoined) {
+        this.pendingRoulettePayload = null;
+        void channel.send({
+          type: 'broadcast',
+          event: 'wheel_sync',
+          payload,
+        });
+      } else {
+        this.pendingRoulettePayload = payload;
+      }
+    } catch {
+      // Ignore broadcast errors when offline
+    }
+  }
+
+  subscribeRoulettePreview(onSync: (payload: RoulettePreviewSyncPayload) => void): () => void {
+    const client = this.requireClient();
+    this.rouletteSyncListeners.add(onSync);
+    this.ensureRouletteMirrorChannel();
+
+    return () => {
+      this.rouletteSyncListeners.delete(onSync);
+      if (this.rouletteSyncListeners.size === 0 && this.rouletteMirrorChannel && !this.pendingRoulettePayload) {
+        const ch = this.rouletteMirrorChannel;
+        this.rouletteMirrorChannel = null;
+        this.rouletteMirrorJoined = false;
+        void client.removeChannel(ch);
+      }
+    };
+  }
+
+  async registerPublicPlayer(input: PublicPlayerRegistrationInput): Promise<void> {
+    const client = this.requireClient();
+    const baseArgs = {
+      p_name: input.name,
+      p_role: input.role,
+      p_tier: input.tier,
+      p_country: input.country,
+      p_matches: input.matches,
+      p_runs: input.runs,
+      p_wickets: input.wickets,
+      p_strike_rate: input.strikeRate,
+      p_economy: input.economy,
+      p_photo_url: input.photoUrl ?? null,
+      p_email: input.email ?? null,
+      p_phone: input.phone ?? null,
+    };
+    const { error } = await client.rpc('submit_player_registration', {
+      ...baseArgs,
+      p_category: input.category ?? 'Boys',
+    });
+    if (error && /p_category|function/i.test(error.message)) {
+      const { error: retryErr } = await client.rpc('submit_player_registration', baseArgs);
+      if (retryErr) throw new Error(retryErr.message);
+      return;
+    }
+    if (error) throw new Error(error.message);
+  }
+
+  async resetStageAndBids(): Promise<void> {
+    const client = this.requireClient();
+    await client.from('bids').delete().neq('id', '00000000-0000-0000-0000-000000000000');
+    await client
+      .from('players')
+      .update({
+        status: 'available',
+        sold_to_user_id: null,
+        sold_price: null,
+        sold_at: null,
+      })
+      .neq('id', '00000000-0000-0000-0000-000000000000');
+    const { data: captains } = await client
+      .from('profiles')
+      .select('id, total_purse')
+      .eq('role', 'user');
+    for (const c of captains ?? []) {
+      await client
+        .from('profiles')
+        .update({ remaining_purse: c.total_purse })
+        .eq('id', c.id);
+    }
+    await client
+      .from('auction_state')
+      .update({
+        active_player_id: null,
+        status: 'waiting',
+        current_bid: 0,
+        bid_count: 0,
+        highest_bidder_id: null,
+        round_started_at: null,
+        round_ends_at: null,
+        paused_remaining_seconds: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', 1);
+  }
+
+  /**
+   * STRICT ANONYMOUS SNAPSHOT FOR USER ROLE:
+   * Queries ONLY `auction_public_state` (no highest_bidder_id), `players` (RLS limits to active + won),
+   * and `get_my_bid_status` RPC.
+   */
+  async fetchUserSnapshot(userId: string): Promise<UserSnapshot> {
+    const client = this.requireClient();
+    const [settingsRes, publicRes, myStatusRes, wonRes] = await Promise.all([
+      client.from('auction_settings').select('*').eq('id', 1).single(),
+      client.from('auction_public_state').select('*').eq('id', 1).single(),
+      client.rpc('get_my_bid_status'),
+      client.from('players').select('*').eq('sold_to_user_id', userId).eq('status', 'sold'),
+    ]);
+
+    const stage = mapPublicStage(publicRes.data as Record<string, unknown> | null);
+    let activePlayer: Player | null = null;
+    if (stage.activePlayerId) {
+      const { data: activeRow } = await client
+        .from('players')
+        .select('*')
+        .eq('id', stage.activePlayerId)
+        .maybeSingle();
+      if (activeRow) {
+        const mapped = mapPlayer(activeRow as Record<string, unknown>);
+        activePlayer = {
+          ...mapped,
+          soldToUserId: mapped.soldToUserId === userId ? userId : null,
+        };
+      }
+    }
+
+    const statusObj = (myStatusRes.data ?? {}) as Record<string, unknown>;
+    return {
+      settings: mapSettings(settingsRes.data as Record<string, unknown> | null),
+      stage,
+      activePlayer,
+      myStatus: {
+        isHighestBidder: Boolean(statusObj.is_highest_bidder),
+        didIWin: Boolean(statusObj.did_i_win),
+        remainingPurse: Number(statusObj.remaining_purse ?? 0),
+        serverNow: String(statusObj.server_now ?? new Date().toISOString()),
+      },
+      myWonPlayers: (wonRes.data ?? []).map((p) => mapPlayer(p as Record<string, unknown>)),
+    };
+  }
+
+  async fetchWheelPoolPlayers(): Promise<Player[]> {
+    const { data, error } = await this.requireClient().rpc('get_wheel_pool_players');
+    if (error || !Array.isArray(data)) return [];
+    return (data as Record<string, unknown>[]).map((row) => mapPlayer(row));
+  }
+
+  subscribeUser(userId: string, onUpdate: () => void): () => void {
+    const client = this.requireClient();
+    const channel = client
+      .channel(`kpfs_user_anon_${userId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_public_state' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, onUpdate)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${userId}` },
+        onUpdate
+      )
+      .subscribe();
+
+    return () => {
+      void client.removeChannel(channel);
+    };
+  }
+
+  async placeBid(_userId: string, amount: number): Promise<{ ok: boolean; error?: string }> {
+    const { error } = await this.requireClient().rpc('place_bid', {
+      p_amount: amount,
+    });
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
+  }
+
+  async heartbeatPresence(): Promise<void> {
+    await this.requireClient().rpc('heartbeat_presence');
+  }
+
+  async fetchLobbyReadiness(): Promise<LobbyReadiness> {
+    const { data, error } = await this.requireClient().rpc('get_lobby_readiness');
+    if (error) throw new Error(error.message);
+    return mapReadiness((data ?? null) as Record<string, unknown> | null);
+  }
+
+  subscribeLobbyPresence(profile: Profile | null, onSync: (onlineIds: string[]) => void): () => void {
+    const client = this.requireClient();
+    const channel = client.channel('kpfs_lobby_presence', {
+      config: { presence: { key: profile?.id ?? `viewer_${Math.random().toString(36).slice(2)}` } },
+    });
+
+    const extractIds = () => {
+      const state = channel.presenceState<Record<string, unknown>>();
+      const ids = new Set<string>();
+      for (const entries of Object.values(state)) {
+        for (const entry of entries) {
+          if (entry && entry.role === 'user' && entry.userId) {
+            ids.add(String(entry.userId));
+          }
+        }
+      }
+      onSync(Array.from(ids));
+    };
+
+    channel
+      .on('presence', { event: 'sync' }, extractIds)
+      .on('presence', { event: 'join' }, extractIds)
+      .on('presence', { event: 'leave' }, extractIds)
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED' && profile) {
+          await channel.track({
+            userId: profile.id,
+            role: profile.role,
+            teamName: profile.teamName,
+            onlineAt: new Date().toISOString(),
+          });
+        }
+      });
+
+    return () => {
+      void client.removeChannel(channel);
+    };
+  }
+
+  async spinCasinoRoulette(
+    pocketFilter: 'all' | 'black' | 'red' = 'all',
+    roleFilter = 'ALL',
+    requireAllOnline = true,
+    slotIds?: string[]
+  ): Promise<{
+    spinId: string;
+    playerId: string;
+    playerName: string;
+    pocketColor: 'black' | 'red';
+    slotCount: number;
+  }> {
+    const { data, error } = await this.requireClient().rpc('spin_casino_roulette', {
+      p_pocket_filter: pocketFilter,
+      p_role_filter: roleFilter,
+      p_require_all_online: requireAllOnline,
+      p_slot_ids: slotIds && slotIds.length > 0 ? slotIds : null,
+    });
+    if (error || !data) throw new Error(error?.message ?? 'Failed to spin roulette.');
+    const obj = data as Record<string, unknown>;
+    return {
+      spinId: String(obj.spin_id),
+      playerId: String(obj.player_id),
+      playerName: String(obj.player_name),
+      pocketColor: obj.pocket_color === 'black' ? 'black' : 'red',
+      slotCount: Number(obj.slot_count ?? 0),
+    };
+  }
+
+  async openRouletteWinner(spinId: string): Promise<void> {
+    const { error } = await this.requireClient().rpc('open_roulette_winner', {
+      p_spin_id: spinId,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async requestNextRoulette(markUnsold = false): Promise<void> {
+    const { error } = await this.requireClient().rpc('admin_request_next_roulette', {
+      p_mark_unsold: markUnsold,
+    });
+    if (error) throw new Error(error.message);
+  }
+
+  async cueRouletteSpin(): Promise<void> {
+    const { error } = await this.requireClient().rpc('admin_cue_roulette_spin');
+    if (error) throw new Error(error.message);
+  }
+
+  async dismissRouletteCue(): Promise<void> {
+    const { error } = await this.requireClient().rpc('dismiss_roulette_cue');
+    if (error) throw new Error(error.message);
+  }
+
+  async returnToRouletteAfterVerdict(playerId: string): Promise<boolean> {
+    const { data, error } = await this.requireClient().rpc('return_to_roulette_after_verdict', {
+      p_player_id: playerId,
+    });
+    if (error) throw new Error(error.message);
+    return Boolean(data);
+  }
+
+  async fetchRouletteOperatorSnapshot(): Promise<RouletteOperatorSnapshot> {
+    const { data, error } = await this.requireClient().rpc('get_roulette_operator_snapshot');
+    if (error || !data) {
+      throw new Error(error?.message ?? 'Failed to fetch roulette operator state');
+    }
+    const payload = data as Record<string, unknown>;
+    const settingsRow = (payload.settings ?? null) as Record<string, unknown> | null;
+    const stageRow = (payload.stage ?? null) as Record<string, unknown> | null;
+    const playerRow = (payload.active_player ?? null) as Record<string, unknown> | null;
+    const countsObj = (payload.counts ?? {}) as Record<string, unknown>;
+    const rawTeams = Array.isArray(payload.teams) ? (payload.teams as Record<string, unknown>[]) : [];
+    const rawPlayers = Array.isArray(payload.players)
+      ? (payload.players as Record<string, unknown>[])
+      : [];
+
+    return {
+      settings: mapSettings(settingsRow),
+      stage: mapPublicStage(stageRow),
+      activePlayer: playerRow ? mapPlayer(playerRow) : null,
+      counts: {
+        total: Number(countsObj.total ?? 0),
+        available: Number(countsObj.available ?? 0),
+        sold: Number(countsObj.sold ?? 0),
+        unsold: Number(countsObj.unsold ?? 0),
+      },
+      teams: rawTeams.map((t) => ({
+        id: String(t.id),
+        teamName: String(t.team_name ?? ''),
+        teamCode: String(t.team_code ?? ''),
+        teamColor: String(t.team_color ?? '#0DC0E8'),
+        captainName: String(t.captain_name ?? ''),
+        totalPurse: Number(t.total_purse ?? 0),
+        remainingPurse: Number(t.remaining_purse ?? 0),
+        squadCount: Number(t.squad_count ?? 0),
+      })),
+      players: rawPlayers.map((p) => mapPlayer(p)),
+      readiness: mapReadiness((payload.readiness ?? null) as Record<string, unknown> | null),
+    };
+  }
+
+  async completeCaptainProfile(input: {
+    displayName: string;
+    teamName: string;
+    teamCode?: string;
+    teamColor?: string;
+  }): Promise<Profile> {
+    const { data, error } = await this.requireClient().rpc('complete_captain_profile', {
+      p_display_name: input.displayName,
+      p_team_name: input.teamName,
+      p_team_code: input.teamCode ?? null,
+      p_team_color: input.teamColor ?? null,
+    });
+    if (error || !data) throw new Error(error?.message ?? 'Failed updating captain profile.');
+    return mapProfile(data as Record<string, unknown>);
+  }
+}
+
+export const supabaseBackend = new SupabaseBackend();

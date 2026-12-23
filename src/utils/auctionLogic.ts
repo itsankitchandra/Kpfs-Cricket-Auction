@@ -1,0 +1,181 @@
+import {
+  AuctionPublicState,
+  AuctionSettings,
+  BidIncrementSlab,
+  Player,
+  PlayerCategory,
+  Profile,
+} from '../types/auction';
+import {
+  BudgetConfig,
+  DEFAULT_BUDGET_CONFIG,
+  Purchase,
+  TeamBudgetSummary,
+  calculateTeamBudget,
+  createBudgetConfig,
+} from './calc';
+
+export const DEFAULT_SETTINGS: AuctionSettings = {
+  auctionName: 'KPFS PREMIERE LEAGUE 2027',
+  currencyLabel: '₹',
+  timerDuration: 30,
+  autoResetLast5s: true,
+  autoResetSeconds: 10,
+  defaultBasePrice: DEFAULT_BUDGET_CONFIG.categories.Boys.basePrice,
+  minSquadSize: 5,
+  maxSquadSize: DEFAULT_BUDGET_CONFIG.squadSize,
+  auctionTheme: 'classic',
+  overlayTheme: 'ribbon',
+  orderMode: 'random',
+  autoNextPlayer: false,
+  showSponsor: false,
+  sponsors: [],
+  slabs: [
+    { id: 'slab_1', upTo: 1000, increment: 100 },
+    { id: 'slab_2', upTo: 10000, increment: 500 },
+    { id: 'slab_3', upTo: null, increment: 1000 },
+  ],
+  categoryRules: DEFAULT_BUDGET_CONFIG,
+};
+
+export function getEffectiveCategoryRules(settings: AuctionSettings): BudgetConfig {
+  return createBudgetConfig(
+    settings.categoryRules ?? {
+      teamBudget: DEFAULT_BUDGET_CONFIG.teamBudget,
+      squadSize: settings.maxSquadSize || DEFAULT_BUDGET_CONFIG.squadSize,
+      categories: DEFAULT_BUDGET_CONFIG.categories,
+    }
+  );
+}
+
+export function getIncrementForBid(currentBid: number, slabs: BidIncrementSlab[]): number {
+  if (!slabs || slabs.length === 0) return 100;
+
+  const sorted = [...slabs].sort((a, b) => {
+    if (a.upTo === null && b.upTo === null) return 0;
+    if (a.upTo === null) return 1;
+    if (b.upTo === null) return -1;
+    return a.upTo - b.upTo;
+  });
+
+  const matched = sorted.find((slab) => slab.upTo === null || currentBid < slab.upTo);
+  return matched ? Math.max(1, matched.increment) : sorted[sorted.length - 1].increment;
+}
+
+export function getBidderSquadCount(userId: string, players: Player[]): number {
+  let count = 0;
+  for (const p of players) {
+    if (p.status === 'sold' && p.soldToUserId === userId) count += 1;
+  }
+  return count;
+}
+
+export function calculatePurseReservation(
+  remainingPurse: number,
+  wonPlayersOrCount: Player[] | number,
+  settings: AuctionSettings,
+  activeCategory: PlayerCategory = 'Boys'
+): {
+  summary: TeamBudgetSummary;
+  reserveBalance: number;
+  balancePlayers: number;
+  availableBalance: number;
+  maxBidAllowed: number;
+  boysCount: number;
+  girlsCount: number;
+  isCategoryFull: boolean;
+  maxBidNextBoy: number;
+  maxBidNextGirl: number;
+} {
+  const config = getEffectiveCategoryRules(settings);
+  const purchases: Purchase[] = Array.isArray(wonPlayersOrCount)
+    ? wonPlayersOrCount.map((p, idx) => ({
+        sr: idx + 1,
+        teamId: 'team',
+        type: p.category === 'Girls' ? 'Girls' : 'Boys',
+        playerName: p.name,
+        price: Number(p.soldPrice ?? p.basePrice ?? 0),
+      }))
+    : Array.from({ length: Math.max(0, wonPlayersOrCount) }, (_, idx) => ({
+        sr: idx + 1,
+        teamId: 'team',
+        type: 'Boys' as PlayerCategory,
+        playerName: `Slot ${idx + 1}`,
+        price: 0,
+      }));
+
+  const usedAmount = purchases.reduce((sum, p) => sum + p.price, 0);
+  const effectiveBudget = remainingPurse + usedAmount;
+  const summary = calculateTeamBudget(
+    { id: 'team', name: 'Team', budget: effectiveBudget },
+    purchases,
+    config
+  );
+
+  const balancePlayers = Math.max(0, summary.squadSize - summary.totalBought);
+  return {
+    summary,
+    reserveBalance: summary.requiredReserve,
+    balancePlayers,
+    availableBalance: summary.balance,
+    maxBidAllowed: summary.maxBidNextPlayer[activeCategory],
+    boysCount: summary.boughtCount.Boys,
+    girlsCount: summary.boughtCount.Girls,
+    isCategoryFull: summary.categories[activeCategory].isFull,
+    maxBidNextBoy: summary.maxBidNextPlayer.Boys,
+    maxBidNextGirl: summary.maxBidNextPlayer.Girls,
+  };
+}
+
+export function calculateBidderMaxBid(
+  bidder: Pick<Profile, 'id' | 'teamName' | 'totalPurse' | 'remainingPurse'>,
+  players: Player[],
+  settings: AuctionSettings,
+  activeCategory: PlayerCategory = 'Boys'
+) {
+  const wonPlayers = players.filter((p) => p.status === 'sold' && p.soldToUserId === bidder.id);
+  const res = calculatePurseReservation(
+    bidder.remainingPurse,
+    wonPlayers,
+    settings,
+    activeCategory
+  );
+  return {
+    ...res,
+    squadCount: wonPlayers.length,
+  };
+}
+
+export function computeMinimumNextBid(
+  stage: Pick<AuctionPublicState, 'bidCount' | 'currentBid'>,
+  activePlayer: Player | null | undefined,
+  settings: AuctionSettings
+): number {
+  if (!activePlayer) return 0;
+  if (stage.bidCount === 0) {
+    return activePlayer.basePrice;
+  }
+  return stage.currentBid + getIncrementForBid(stage.currentBid, settings.slabs);
+}
+
+export function computeRemainingSeconds(
+  stage: AuctionPublicState,
+  defaultDuration: number,
+  clockOffsetMs = 0
+): number {
+  if (stage.status === 'paused') {
+    return Math.max(0, stage.pausedRemainingSeconds ?? defaultDuration);
+  }
+  if (stage.status === 'waiting') {
+    return defaultDuration;
+  }
+  if (stage.status === 'sold' || stage.status === 'unsold') {
+    return 0;
+  }
+  if (!stage.roundEndsAt) {
+    return defaultDuration;
+  }
+  const nowMs = Date.now() + clockOffsetMs;
+  const endMs = new Date(stage.roundEndsAt).getTime();
+  return Math.max(0, Math.ceil((endMs - nowMs) / 1000));
+}

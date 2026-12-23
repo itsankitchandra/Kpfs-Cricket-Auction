@@ -1,0 +1,1235 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  Edit3,
+  FileSpreadsheet,
+  LayoutGrid,
+  List,
+  Plus,
+  RotateCcw,
+  Share2,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  Upload,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react';
+import {
+  AdminSnapshot,
+  InvitedPlayerResult,
+  Player,
+  Profile,
+  ProvisionedCaptainResult,
+} from '../../types/auction';
+import { auctionBackend } from '../../services/backend';
+import { useToast } from '../../context/ToastContext';
+import { PlayerAvatar } from '../../components/PlayerAvatar';
+import { CaptainInviteModal } from '../../components/CaptainInviteModal';
+import { formatCurrency } from '../../utils/formatters';
+import { calculateBidderMaxBid } from '../../utils/auctionLogic';
+import {
+  ParsedCaptainGroup,
+  ParsedInvitedPlayer,
+  downloadSampleRosterWorkbook,
+  parseRosterExcelFile,
+} from '../../utils/captainImport';
+
+interface AdminBiddersTabProps {
+  snapshot: AdminSnapshot;
+  onRefresh: () => Promise<void>;
+}
+
+export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRefresh }) => {
+  const { showToast } = useToast();
+  const { profiles, players, settings } = snapshot;
+
+  const bidders = useMemo(() => profiles.filter((p) => p.role === 'user'), [profiles]);
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+
+  // 2-Sheet Roster Excel Import State (Sheet 1: Captains, Sheet 2: Players)
+  const [captainPreview, setCaptainPreview] = useState<ParsedCaptainGroup[] | null>(null);
+  const [playerPreview, setPlayerPreview] = useState<ParsedInvitedPlayer[] | null>(null);
+  const [assignmentMode, setAssignmentMode] = useState<'pool' | 'assign'>('pool');
+  const [provisioning, setProvisioning] = useState(false);
+  const [inviteModalCaptains, setInviteModalCaptains] = useState<ProvisionedCaptainResult[] | null>(
+    null
+  );
+  const [invitePlayersResults, setInvitePlayersResults] = useState<InvitedPlayerResult[] | null>(
+    null
+  );
+  const excelInputRef = useRef<HTMLInputElement | null>(null);
+  const [isDraggingExcel, setIsDraggingExcel] = useState(false);
+
+  const playersByBidder = useMemo(() => {
+    const map = new Map<string, Player[]>();
+    for (const u of bidders) map.set(u.id, []);
+    for (const p of players) {
+      if (p.status === 'sold' && p.soldToUserId) {
+        const list = map.get(p.soldToUserId) ?? [];
+        list.push(p);
+        map.set(p.soldToUserId, list);
+      }
+    }
+    return map;
+  }, [bidders, players]);
+
+  const [editingBidder, setEditingBidder] = useState<Profile | null>(null);
+  const [purseInput, setPurseInput] = useState<number>(1000000);
+
+  const [boosterBidder, setBoosterBidder] = useState<Profile | null>(null);
+  const [boosterDelta, setBoosterDelta] = useState<number>(50000);
+  const [deletingBidder, setDeletingBidder] = useState<Profile | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Add Single Captain Modal
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [newEmail, setNewEmail] = useState('');
+  const [newDisplay, setNewDisplay] = useState('');
+  const [newUsername, setNewUsername] = useState('');
+  const [newPassword, setNewPassword] = useState(() => `Kpfs@${Math.floor(1000 + Math.random() * 9000)}`);
+  const [newTeam, setNewTeam] = useState('');
+  const [newColor, setNewColor] = useState('#0DC0E8');
+  const [newPurse, setNewPurse] = useState(settings.categoryRules?.teamBudget ?? 300000);
+
+  const handleCaptainExcelSelect = async (file: File) => {
+    try {
+      const { captains, players: sheetPlayers } = await parseRosterExcelFile(file);
+      if (captains.length === 0 && sheetPlayers.length === 0) {
+        showToast('No Captain or Player rows found in the uploaded file.', 'warning');
+        return;
+      }
+      setCaptainPreview(captains);
+      setPlayerPreview(sheetPlayers);
+      showToast(
+        `Parsed ${captains.length} Captain(s) & ${sheetPlayers.length} Player(s). Click One-Click Invite Everyone!`,
+        'info'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to parse Excel/CSV.', 'error');
+    }
+  };
+
+  const validCaptainRows = useMemo(
+    () => (captainPreview ?? []).filter((c) => c.errors.length === 0),
+    [captainPreview]
+  );
+
+  const validPlayerRows = useMemo(
+    () => (playerPreview ?? []).filter((p) => p.errors.length === 0),
+    [playerPreview]
+  );
+
+  const handleProvisionCaptains = async () => {
+    if (validCaptainRows.length === 0 && validPlayerRows.length === 0) {
+      showToast('No valid Captain or Player rows to invite.', 'warning');
+      return;
+    }
+    setProvisioning(true);
+    try {
+      let createdCaptains: ProvisionedCaptainResult[] = [];
+      let invitedPlayers: InvitedPlayerResult[] = [];
+
+      if (validCaptainRows.length > 0) {
+        createdCaptains = await auctionBackend.provisionCaptains({
+          captains: validCaptainRows.map((c) => ({
+            captainName: c.captainName,
+            email: c.email,
+            username: c.username,
+            password: c.password,
+            teamName: c.teamName,
+            startingPurse: c.startingPurse,
+            playerNames: c.playerNames,
+          })),
+          playerAssignmentMode: assignmentMode,
+          defaultBasePrice: settings.defaultBasePrice,
+        });
+      }
+
+      if (validPlayerRows.length > 0) {
+        invitedPlayers = await auctionBackend.invitePlayers(
+          validPlayerRows.map((p) => ({
+            name: p.playerName,
+            email: p.email,
+            role: p.role,
+            tier: p.tier,
+          }))
+        );
+      }
+
+      await onRefresh();
+      setCaptainPreview(null);
+      setPlayerPreview(null);
+      if (createdCaptains.length > 0) setInviteModalCaptains(createdCaptains);
+      if (invitedPlayers.length > 0) setInvitePlayersResults(invitedPlayers);
+
+      const capSent = createdCaptains.filter((c) => c.emailStatus === 'sent').length;
+      const plySent = invitedPlayers.filter((p) => p.emailStatus === 'sent').length;
+      showToast(
+        `Invited ${createdCaptains.length} Captain(s) (${capSent} emailed) & ${invitedPlayers.length} Player(s) (${plySent} emailed)!`,
+        'success'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to invite everyone.', 'error');
+    } finally {
+      setProvisioning(false);
+    }
+  };
+
+  const handleSavePurse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingBidder) return;
+    const spent = Math.max(0, editingBidder.totalPurse - editingBidder.remainingPurse);
+    const nextTotal = Math.max(spent, Number(purseInput) || 0);
+    await auctionBackend.updateBidderProfile(editingBidder.id, {
+      totalPurse: nextTotal,
+      remainingPurse: Math.max(0, nextTotal - spent),
+    });
+    await onRefresh();
+    showToast(`Updated purse for ${editingBidder.teamName}.`, 'success');
+    setEditingBidder(null);
+  };
+
+  const handleApplyBooster = async (sign: 1 | -1) => {
+    if (!boosterBidder) return;
+    const delta = Math.abs(Number(boosterDelta) || 0) * sign;
+    if (delta === 0) return;
+    await auctionBackend.applyBoosterPenalty(boosterBidder.id, delta);
+    await onRefresh();
+    showToast(
+      `${sign > 0 ? 'Booster' : 'Penalty'} ${formatCurrency(Math.abs(delta), settings.currencyLabel)} applied to ${boosterBidder.teamName}.`,
+      sign > 0 ? 'success' : 'warning'
+    );
+    setBoosterBidder(null);
+  };
+
+  const handleCreateSingleCaptain = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProvisioning(true);
+    try {
+      const normalizedUser =
+        (newUsername.trim() || newEmail.trim().split('@')[0])
+          .toLowerCase()
+          .replace(/\s+/g, '.')
+          .replace(/[^a-z0-9._-]/g, '') || newEmail.trim().split('@')[0].toLowerCase();
+
+      const created = await auctionBackend.provisionCaptains({
+        captains: [
+          {
+            captainName: newDisplay.trim(),
+            email: newEmail.trim(),
+            username: normalizedUser,
+            password: newPassword.trim() || `Kpfs@${Math.floor(1000 + Math.random() * 9000)}`,
+            teamName: newTeam.trim(),
+            teamColor: newColor,
+            startingPurse: Number(newPurse) || 1000000,
+            playerNames: [],
+          },
+        ],
+        playerAssignmentMode: 'pool',
+      });
+      await onRefresh();
+      setAddModalOpen(false);
+      setNewEmail('');
+      setNewDisplay('');
+      setNewUsername('');
+      setNewTeam('');
+      setNewPassword(`Kpfs@${Math.floor(1000 + Math.random() * 9000)}`);
+      setInviteModalCaptains(created);
+      const first = created[0];
+      if (first?.emailStatus === 'sent') {
+        showToast(`Direct invite email sent to ${first.email}!`, 'success');
+      } else if (first?.emailStatus === 'rate_limited') {
+        showToast(
+          `Account ready, but Supabase 2/hr email limit reached — share ${first.captainName}'s Link/QR.`,
+          'warning'
+        );
+      } else {
+        showToast(
+          first?.emailError ? `Account ready (Email error: ${first.emailError})` : 'Invited Captain account created!',
+          'warning'
+        );
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to create Captain.', 'error');
+    } finally {
+      setProvisioning(false);
+    }
+  };
+
+  const handleConfirmDeleteCaptain = async () => {
+    if (!deletingBidder || deleting) return;
+    setDeleting(true);
+    try {
+      await auctionBackend.deleteCaptain(deletingBidder.id);
+      await onRefresh();
+      showToast(`Removed Captain ${deletingBidder.displayName} (${deletingBidder.teamName}).`, 'info');
+      setDeletingBidder(null);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed deleting Captain.', 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const openSingleInvite = (b: Profile) => {
+    setInviteModalCaptains([
+      {
+        id: b.id,
+        captainName: b.displayName,
+        teamName: b.teamName,
+        email: b.email,
+        username: b.username || b.email.split('@')[0],
+        password: '(Set during invite or reset via Excel/Add)',
+        inviteToken: b.inviteToken || '',
+        playerNames: (playersByBidder.get(b.id) ?? []).map((p) => p.name),
+      },
+    ]);
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-geo text-2xl font-extrabold uppercase text-white">
+            Captains &amp; Invites
+          </h2>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-xl border border-white/15 bg-slate-900 p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              className={`rounded-lg p-1.5 ${viewMode === 'grid' ? 'bg-[#0DC0E8] text-slate-950' : 'text-slate-400'}`}
+              title="Grid View"
+            >
+              <LayoutGrid className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`rounded-lg p-1.5 ${viewMode === 'list' ? 'bg-[#0DC0E8] text-slate-950' : 'text-slate-400'}`}
+              title="List View"
+            >
+              <List className="h-4 w-4" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => downloadSampleRosterWorkbook()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10"
+          >
+            <Download className="h-3.5 w-3.5 text-[#0DC0E8]" />
+            Download Sample Excel
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAddModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl kpfs-gradient px-4 py-2 text-xs font-extrabold uppercase text-white shadow-glowKpfs hover:brightness-110"
+          >
+            <Plus className="h-4 w-4" />
+            Invite Captain
+          </button>
+        </div>
+      </div>
+
+      {/* Full-Width Click & Drag-and-Drop Roster Excel Uploader */}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => excelInputRef.current?.click()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            excelInputRef.current?.click();
+          }
+        }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!isDraggingExcel) setIsDraggingExcel(true);
+        }}
+        onDragEnter={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setIsDraggingExcel(true);
+        }}
+        onDragLeave={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+          setIsDraggingExcel(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setIsDraggingExcel(false);
+          const file = e.dataTransfer.files?.[0];
+          if (file) void handleCaptainExcelSelect(file);
+        }}
+        className={`w-full cursor-pointer select-none rounded-2xl border-2 border-dashed px-6 py-6 kpfs-gradient text-white shadow-glowKpfs transition-all flex items-center justify-center gap-3.5 hover:brightness-110 ${
+          isDraggingExcel ? 'border-white scale-[1.01] ring-4 ring-[#0DC0E8]/40' : 'border-white/35'
+        }`}
+      >
+        <input
+          ref={excelInputRef}
+          type="file"
+          accept=".xlsx,.xls,.csv"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void handleCaptainExcelSelect(f);
+          }}
+          className="hidden"
+        />
+        <FileSpreadsheet className="h-6 w-6 shrink-0" />
+        <Upload className="h-5 w-5 shrink-0" />
+        <span className="font-geo text-base sm:text-lg font-extrabold uppercase tracking-wider">
+          {isDraggingExcel ? 'Drop Excel File to Upload' : 'Upload Excel'}
+        </span>
+        <span className="hidden sm:inline-block rounded-full bg-black/20 px-3 py-0.5 text-[11px] font-bold tracking-wide text-white/95">
+          Click or Drag &amp; Drop (.xlsx, .xls, .csv)
+        </span>
+      </div>
+
+      {/* 2-Sheet Roster Excel Preview (Captains + Players) */}
+      {(captainPreview || playerPreview) && (
+        <div className="glass-card rounded-2xl border border-amber-500/40 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+            <div>
+              <h3 className="font-geo text-lg font-extrabold uppercase text-white">
+                Workbook Preview • {validCaptainRows.length} Captain(s) &amp; {validPlayerRows.length} Player(s)
+              </h3>
+              <p className="text-xs text-slate-400">
+                Review Sheet 1 (Captains) &amp; Sheet 2 (Players), then click One-Click Invite Everyone.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {validCaptainRows.some((c) => c.playerNames.length > 0) && (
+                <select
+                  value={assignmentMode}
+                  onChange={(e) => setAssignmentMode(e.target.value as 'pool' | 'assign')}
+                  className="rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-xs font-semibold text-white"
+                >
+                  <option value="pool">Col 3 Players → Add to Live Bidding Pool</option>
+                  <option value="assign">Col 3 Players → Pre-Assign Directly to Captain</option>
+                </select>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCaptainPreview(null);
+                  setPlayerPreview(null);
+                }}
+                className="rounded-xl border border-white/15 px-3.5 py-2 text-xs font-bold text-slate-300"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                disabled={(validCaptainRows.length === 0 && validPlayerRows.length === 0) || provisioning}
+                onClick={() => void handleProvisionCaptains()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold uppercase text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
+              >
+                <Share2 className="h-4 w-4" />
+                {provisioning
+                  ? 'Inviting Everyone...'
+                  : `One-Click Invite Everyone (${validCaptainRows.length} Captains & ${validPlayerRows.length} Players)`}
+              </button>
+            </div>
+          </div>
+
+          {captainPreview && captainPreview.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-[#0DC0E8]">
+                Sheet 1 — Captain Details ({captainPreview.length})
+              </div>
+              <div className="overflow-x-auto rounded-xl border border-white/10">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="bg-slate-950 text-slate-400 uppercase">
+                    <tr>
+                      <th className="p-2.5">Captain &amp; Email</th>
+                      <th className="p-2.5">Team Name</th>
+                      <th className="p-2.5">Username</th>
+                      <th className="p-2.5">Password</th>
+                      <th className="p-2.5">Starting Purse</th>
+                      <th className="p-2.5">Players (Col 3)</th>
+                      <th className="p-2.5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.06]">
+                    {captainPreview.map((row, idx) => (
+                      <tr
+                        key={`${row.email}_${idx}`}
+                        className={row.errors.length > 0 ? 'bg-rose-500/10' : ''}
+                      >
+                        <td className="p-2.5">
+                          <div className="font-bold text-white">{row.captainName || '—'}</div>
+                          <div className="text-[11px] text-slate-400">{row.email || '—'}</div>
+                        </td>
+                        <td className="p-2.5">
+                          <input
+                            value={row.teamName}
+                            onChange={(e) =>
+                              setCaptainPreview((prev) =>
+                                prev
+                                  ? prev.map((r, i) => (i === idx ? { ...r, teamName: e.target.value } : r))
+                                  : null
+                              )
+                            }
+                            className="w-36 rounded border border-white/15 bg-slate-900 px-2 py-1 text-white"
+                          />
+                        </td>
+                        <td className="p-2.5">
+                          <input
+                            value={row.username}
+                            onChange={(e) =>
+                              setCaptainPreview((prev) =>
+                                prev
+                                  ? prev.map((r, i) => (i === idx ? { ...r, username: e.target.value } : r))
+                                  : null
+                              )
+                            }
+                            className="w-28 rounded border border-white/15 bg-slate-900 px-2 py-1 font-mono text-white"
+                          />
+                        </td>
+                        <td className="p-2.5">
+                          <input
+                            value={row.password}
+                            onChange={(e) =>
+                              setCaptainPreview((prev) =>
+                                prev
+                                  ? prev.map((r, i) => (i === idx ? { ...r, password: e.target.value } : r))
+                                  : null
+                              )
+                            }
+                            className="w-28 rounded border border-white/15 bg-slate-900 px-2 py-1 font-mono text-amber-300"
+                          />
+                        </td>
+                        <td className="p-2.5">
+                          <input
+                            type="number"
+                            value={row.startingPurse}
+                            onChange={(e) =>
+                              setCaptainPreview((prev) =>
+                                prev
+                                  ? prev.map((r, i) =>
+                                      i === idx ? { ...r, startingPurse: Number(e.target.value) } : r
+                                    )
+                                  : null
+                              )
+                            }
+                            className="w-28 rounded border border-white/15 bg-slate-900 px-2 py-1 text-emerald-300 font-bold"
+                          />
+                        </td>
+                        <td className="p-2.5 text-slate-300 max-w-[200px]">
+                          {row.playerNames.length > 0 ? row.playerNames.join(', ') : '—'}
+                        </td>
+                        <td className="p-2.5">
+                          {row.errors.length > 0 ? (
+                            <span className="inline-flex items-center gap-1 text-rose-300 font-semibold">
+                              <AlertTriangle className="h-3.5 w-3.5" />
+                              {row.errors.join(', ')}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Ready
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {playerPreview && playerPreview.length > 0 && (
+            <div className="space-y-2 pt-2">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                Sheet 2 — Player Invitations ({playerPreview.length})
+              </div>
+              <div className="overflow-x-auto rounded-xl border border-white/10">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="bg-slate-950 text-slate-400 uppercase">
+                    <tr>
+                      <th className="p-2.5">Player Name</th>
+                      <th className="p-2.5">Player Email</th>
+                      <th className="p-2.5">Role / Tier</th>
+                      <th className="p-2.5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.06]">
+                    {playerPreview.map((row, idx) => (
+                      <tr
+                        key={`${row.email}_${idx}`}
+                        className={row.errors.length > 0 ? 'bg-rose-500/10' : ''}
+                      >
+                        <td className="p-2.5 font-bold text-white">{row.playerName || '—'}</td>
+                        <td className="p-2.5 text-slate-300">{row.email || '—'}</td>
+                        <td className="p-2.5 text-slate-400">
+                          {row.role} • {row.tier}
+                        </td>
+                        <td className="p-2.5">
+                          {row.errors.length > 0 ? (
+                            <span className="inline-flex items-center gap-1 text-rose-300 font-semibold">
+                              <AlertTriangle className="h-3.5 w-3.5" />
+                              {row.errors.join(', ')}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Will Send Player Invite Email
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {invitePlayersResults && invitePlayersResults.length > 0 && (
+        <div className="glass-card rounded-2xl border border-emerald-500/40 p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="font-geo text-base font-extrabold uppercase text-emerald-300">
+                Player Portal Invitation Emails ({invitePlayersResults.length})
+              </h3>
+              <p className="text-xs text-slate-400">
+                Invited players can register on the Player Portal and wait for your manual approval in the Players tab.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInvitePlayersResults(null)}
+              className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-bold text-slate-300 hover:text-white"
+            >
+              Close
+            </button>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {invitePlayersResults.map((p) => (
+              <div
+                key={p.email}
+                className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-bold text-white truncate">{p.name}</div>
+                  <div className="text-[11px] text-slate-400 truncate">{p.email}</div>
+                </div>
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                    p.emailStatus === 'sent'
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-amber-500/20 text-amber-300'
+                  }`}
+                >
+                  {p.emailStatus === 'sent' ? 'Emailed' : 'Saved'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {bidders.length === 0 ? (
+        <div className="glass-card rounded-2xl p-12 text-center text-slate-400">
+          No Captain accounts invited yet. Upload your Captain Excel sheet or click <strong>Invite Captain</strong>.
+        </div>
+      ) : viewMode === 'list' ? (
+        <div className="glass-card overflow-hidden rounded-2xl">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm border-collapse">
+              <thead>
+                <tr className="border-b border-white/10 bg-slate-950/60 text-[11px] font-bold uppercase text-slate-400">
+                  <th className="py-3 px-4">Captain / Team</th>
+                  <th className="py-3 px-3">Username</th>
+                  <th className="py-3 px-3">Squad Size</th>
+                  <th className="py-3 px-3">Balance / Total</th>
+                  <th className="py-3 px-3">Max Bid</th>
+                  <th className="py-3 px-4 text-right">Controls</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06]">
+                {bidders.map((b) => {
+                  const { squadCount, maxBidAllowed } = calculateBidderMaxBid(
+                    b,
+                    players,
+                    settings
+                  );
+                  return (
+                    <tr key={b.id} className="hover:bg-white/[0.03]">
+                      <td className="py-3 px-4 font-bold text-white">
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className="flex h-8 w-8 items-center justify-center rounded-lg font-display text-xs font-extrabold text-white"
+                            style={{ backgroundColor: b.teamColor }}
+                          >
+                            {b.teamCode}
+                          </span>
+                          <div>
+                            <div>{b.teamName}</div>
+                            <div className="text-[11px] text-slate-400 font-normal">
+                              {b.displayName} • {b.email}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 font-mono text-xs text-[#0DC0E8]">
+                        {b.username || b.email.split('@')[0]}
+                      </td>
+                      <td className="py-3 px-3 font-bold tabular-nums-strict">
+                        {squadCount} / {settings.maxSquadSize}
+                      </td>
+                      <td className="py-3 px-3 font-bold text-emerald-300 tabular-nums-strict">
+                        {formatCurrency(b.remainingPurse, settings.currencyLabel)}
+                      </td>
+                      <td className="py-3 px-3 font-bold text-[#0DC0E8] tabular-nums-strict">
+                        {formatCurrency(maxBidAllowed, settings.currencyLabel)}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() => openSingleInvite(b)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#0DC0E8]/40 bg-[#0DC0E8]/15 px-2.5 py-1 text-xs font-bold text-[#0DC0E8] mr-1.5"
+                        >
+                          <Share2 className="h-3 w-3" /> Invite
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBoosterBidder(b);
+                            setBoosterDelta(50000);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-300 mr-1.5"
+                        >
+                          <Sparkles className="h-3 w-3" /> Booster
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingBidder(b);
+                            setPurseInput(b.totalPurse);
+                          }}
+                          className="rounded-lg border border-white/15 bg-white/5 p-1.5 text-slate-300 hover:text-white mr-1.5"
+                          title="Adjust Total Purse"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeletingBidder(b)}
+                          className="rounded-lg border border-rose-500/35 bg-rose-500/15 p-1.5 text-rose-300 hover:bg-rose-500/25"
+                          title="Delete Captain"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="grid gap-5 md:grid-cols-2">
+          {bidders.map((bidder) => {
+            const roster = playersByBidder.get(bidder.id) ?? [];
+            const spent = Math.max(0, bidder.totalPurse - bidder.remainingPurse);
+            const {
+              summary: catSummary,
+              squadCount,
+              balancePlayers,
+              maxBidNextBoy,
+              maxBidNextGirl,
+              reserveBalance,
+            } = calculateBidderMaxBid(bidder, players, settings);
+            const pctLeft =
+              bidder.totalPurse > 0
+                ? Math.min(100, Math.round((bidder.remainingPurse / bidder.totalPurse) * 100))
+                : 0;
+
+            return (
+              <div
+                key={bidder.id}
+                className="glass-card rounded-2xl p-5 flex flex-col gap-4 relative overflow-hidden"
+              >
+                <div
+                  className="absolute inset-x-0 top-0 h-1.5"
+                  style={{ backgroundColor: bidder.teamColor }}
+                />
+
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl font-display text-sm font-extrabold text-white"
+                      style={{ backgroundColor: bidder.teamColor }}
+                    >
+                      {bidder.teamCode}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="truncate font-geo text-lg font-extrabold text-white">
+                        {bidder.teamName}
+                      </div>
+                      <div className="truncate text-xs text-slate-400">
+                        {bidder.displayName} • <span className="font-mono text-[#0DC0E8]">@{bidder.username || bidder.email.split('@')[0]}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openSingleInvite(bidder)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#0DC0E8]/40 bg-[#0DC0E8]/15 px-2.5 py-1 text-[10px] font-bold text-[#0DC0E8] hover:bg-[#0DC0E8]/25"
+                      title="Share Captain Invite Link"
+                    >
+                      <Share2 className="h-3 w-3" />
+                      Invite
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBoosterBidder(bidder);
+                        setBoosterDelta(50000);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-[10px] font-bold text-amber-300 hover:bg-amber-500/25"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await auctionBackend.updateBidderProfile(bidder.id, {
+                          approved: !bidder.approved,
+                        });
+                        await onRefresh();
+                        showToast(
+                          `${bidder.teamName} ${!bidder.approved ? 'approved' : 'suspended'}.`,
+                          'info'
+                        );
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-bold uppercase ${
+                        bidder.approved
+                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                          : 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                      }`}
+                    >
+                      {bidder.approved ? <CheckCircle2 className="h-3 w-3" /> : <ShieldAlert className="h-3 w-3" />}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingBidder(bidder);
+                        setPurseInput(bidder.totalPurse);
+                      }}
+                      className="rounded-lg border border-white/15 bg-white/5 p-1.5 text-slate-300 hover:text-white"
+                      title="Adjust Total Purse"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setDeletingBidder(bidder)}
+                      className="rounded-lg border border-rose-500/35 bg-rose-500/15 p-1.5 text-rose-300 hover:bg-rose-500/25"
+                      title="Delete Captain"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  <div className="rounded-xl bg-white/[0.04] p-2.5">
+                    <div className="text-[10px] uppercase text-slate-400">Squad Size</div>
+                    <div className="font-display text-lg font-extrabold text-white">
+                      {squadCount} / {settings.maxSquadSize}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white/[0.04] p-2.5">
+                    <div className="text-[10px] uppercase text-slate-400">Balance</div>
+                    <div className="font-display text-lg font-extrabold text-emerald-300 tabular-nums-strict">
+                      {formatCurrency(bidder.remainingPurse, settings.currencyLabel)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white/[0.04] p-2.5">
+                    <div className="text-[10px] uppercase text-slate-400">Max Bid (Boy / Girl)</div>
+                    <div className="font-display text-sm font-extrabold text-[#0DC0E8] tabular-nums-strict leading-tight mt-0.5">
+                      B: {maxBidNextBoy > 0 ? formatCurrency(maxBidNextBoy, settings.currencyLabel) : 'Full'}
+                      <br />
+                      G: {maxBidNextGirl > 0 ? formatCurrency(maxBidNextGirl, settings.currencyLabel) : 'Full'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-white/[0.04] p-2.5">
+                    <div className="text-[10px] uppercase text-slate-400">Req Reserve</div>
+                    <div className="font-display text-lg font-extrabold text-amber-300 tabular-nums-strict">
+                      {formatCurrency(reserveBalance, settings.currencyLabel)}
+                    </div>
+                    <div className="text-[10px] text-slate-400 tabular-nums-strict">
+                      B {catSummary.boughtCount.Boys}/{catSummary.categories.Boys.slots} • G{' '}
+                      {catSummary.boughtCount.Girls}/{catSummary.categories.Girls.slots} • {balancePlayers} left
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400 tabular-nums-strict">
+                    <span className="inline-flex items-center gap-1">
+                      <Wallet className="h-3 w-3 text-emerald-400" />
+                      Spent: {formatCurrency(spent, settings.currencyLabel)}
+                    </span>
+                    <span>Total: {formatCurrency(bidder.totalPurse, settings.currencyLabel)}</span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${pctLeft}%`,
+                        backgroundColor: bidder.teamColor,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="border-t border-white/10 pt-3">
+                  <div className="mb-2 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-400">
+                    <span className="inline-flex items-center gap-1">
+                      <Users className="h-3.5 w-3.5" />
+                      Players Bought / Assigned ({roster.length})
+                    </span>
+                  </div>
+
+                  {roster.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-1">No players won yet.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                      {roster.map((player) => (
+                        <div
+                          key={player.id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <PlayerAvatar player={player} size="sm" />
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-bold text-white">{player.name}</div>
+                              <div className="text-[10px] text-slate-400">{player.role}</div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="font-display text-base font-bold text-emerald-300 tabular-nums-strict">
+                              {formatCurrency(player.soldPrice ?? 0, settings.currencyLabel)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await auctionBackend.revertSoldPlayer(player.id);
+                                await onRefresh();
+                                showToast(`Reverted ${player.name} and refunded ${bidder.teamName}.`, 'info');
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/15 px-2 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-500/25"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Refund
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Adjust Purse Modal */}
+      {editingBidder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="glass-card w-full max-w-md rounded-2xl border border-white/15 bg-[#0C1222] p-6">
+            <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
+              <h3 className="font-geo text-lg font-extrabold uppercase text-white">
+                Adjust Purse — {editingBidder.teamName}
+              </h3>
+              <button type="button" onClick={() => setEditingBidder(null)} className="text-slate-400 hover:text-white">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSavePurse} className="space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                  Total Purse ({settings.currencyLabel})
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1000}
+                  value={purseInput}
+                  onChange={(e) => setPurseInput(Number(e.target.value))}
+                  className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setEditingBidder(null)} className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300">
+                  Cancel
+                </button>
+                <button type="submit" className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white">
+                  Update Purse
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Booster & Penalty Modal */}
+      {boosterBidder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="glass-card w-full max-w-md rounded-2xl border border-amber-500/30 bg-[#0C1222] p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h3 className="font-geo text-lg font-extrabold uppercase text-white">
+                Booster &amp; Penalty — {boosterBidder.teamName}
+              </h3>
+              <button type="button" onClick={() => setBoosterBidder(null)} className="text-slate-400 hover:text-white">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                Amount ({settings.currencyLabel})
+              </label>
+              <input
+                type="number"
+                min={100}
+                step={1000}
+                value={boosterDelta}
+                onChange={(e) => setBoosterDelta(Number(e.target.value))}
+                className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2.5 text-sm text-white"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => void handleApplyBooster(1)}
+                className="rounded-xl bg-emerald-500 py-2.5 text-xs font-extrabold uppercase text-slate-950 hover:bg-emerald-400"
+              >
+                + Add Booster
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleApplyBooster(-1)}
+                className="rounded-xl bg-rose-500 py-2.5 text-xs font-extrabold uppercase text-white hover:bg-rose-400"
+              >
+                - Apply Penalty
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Invite Single Captain Modal */}
+      {addModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="glass-card w-full max-w-md rounded-2xl border border-white/15 bg-[#0C1222] p-6">
+            <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
+              <h3 className="font-geo text-lg font-extrabold uppercase text-white">
+                Invite New Captain
+              </h3>
+              <button type="button" onClick={() => setAddModalOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateSingleCaptain} autoComplete="off" className="space-y-3.5">
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                  Captain Email *
+                </label>
+                <input
+                  type="email"
+                  name="captain_invite_email"
+                  autoComplete="new-email"
+                  required
+                  placeholder="captain@example.com"
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                    Captain Name *
+                  </label>
+                  <input
+                    required
+                    value={newDisplay}
+                    onChange={(e) => setNewDisplay(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                    Team Name *
+                  </label>
+                  <input
+                    required
+                    value={newTeam}
+                    onChange={(e) => setNewTeam(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                    Username
+                  </label>
+                  <input
+                    value={newUsername}
+                    placeholder="auto from email"
+                    onChange={(e) => setNewUsername(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 font-mono text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                    Password *
+                  </label>
+                  <input
+                    required
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 font-mono text-sm text-amber-300"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                    Starting Purse
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1000}
+                    value={newPurse}
+                    onChange={(e) => setNewPurse(Number(e.target.value))}
+                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                    Team Color
+                  </label>
+                  <input
+                    type="color"
+                    value={newColor}
+                    onChange={(e) => setNewColor(e.target.value)}
+                    className="h-9 w-full cursor-pointer rounded-xl border border-white/15 bg-slate-900"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setAddModalOpen(false)} className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={provisioning}
+                  className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white disabled:opacity-50"
+                >
+                  {provisioning ? 'Sending Invite...' : 'Send Invite Email'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Captain Confirmation Modal */}
+      {deletingBidder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="glass-card w-full max-w-md rounded-2xl border border-rose-500/35 p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2 text-rose-300">
+                <AlertTriangle className="h-5 w-5" />
+                <h3 className="font-geo text-lg font-extrabold uppercase text-white">
+                  Delete Captain?
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeletingBidder(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2 text-xs text-slate-300 leading-relaxed">
+              <p>
+                Remove <strong className="text-white">{deletingBidder.displayName}</strong> (
+                <strong className="text-[#0DC0E8]">{deletingBidder.teamName}</strong> •{' '}
+                {deletingBidder.email}) from the auction?
+              </p>
+              <p className="text-slate-400">
+                Their portal access &amp; login will be deleted, and any players won by this team will return to the Available pool.
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeletingBidder(null)}
+                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-white/10"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleConfirmDeleteCaptain()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-extrabold uppercase text-white hover:bg-red-500 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {deleting ? 'Deleting...' : 'Delete Captain'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Share Captain Invites Popup Modal */}
+      {inviteModalCaptains && (
+        <CaptainInviteModal
+          captains={inviteModalCaptains}
+          auctionName={settings.auctionName}
+          onClose={() => setInviteModalCaptains(null)}
+        />
+      )}
+    </div>
+  );
+};
