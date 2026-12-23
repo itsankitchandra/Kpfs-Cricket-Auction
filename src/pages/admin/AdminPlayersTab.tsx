@@ -666,7 +666,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="flex-1 flex flex-col gap-5 min-h-0">
       {/* Header & Top Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -905,8 +905,8 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
       )}
 
       {/* Players Table */}
-      <div className="glass-card overflow-hidden rounded-2xl">
-        <div className="overflow-x-auto">
+      <div className="glass-card flex-1 flex flex-col min-h-0 overflow-hidden rounded-2xl">
+        <div className="overflow-auto flex-1">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="border-b border-white/10 bg-slate-950/60 text-[11px] font-bold uppercase tracking-wider text-slate-400">

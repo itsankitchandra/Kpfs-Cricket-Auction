@@ -240,7 +240,7 @@ export const RouletteOperatorPortal: React.FC = () => {
         </div>
       </header>
 
-      <main className="w-full flex-1 px-4 py-5 sm:px-6 lg:px-8 space-y-6 flex flex-col justify-center">
+      <main className="w-full flex-1 px-4 py-5 sm:px-6 lg:px-8 flex flex-col min-h-0">
         <HighestBidCenterPop
           status={stage.status}
           bidCount={stage.bidCount}
@@ -253,7 +253,7 @@ export const RouletteOperatorPortal: React.FC = () => {
 
         {/* Unboxed Centered Spinning Wheel over Faded Background OR Active Lot Monitor */}
         {showCenteredWheel ? (
-          <div className="relative flex-1 min-h-[calc(100vh-6.5rem)] flex flex-col items-center justify-center overflow-hidden">
+          <div className="relative flex-1 min-h-0 flex flex-col items-center justify-center overflow-hidden">
             {/* Background Captains Lobby & Pool Status visible softly faded behind the floating wheel */}
             <div className="pointer-events-none select-none absolute inset-x-0 top-0 opacity-25 blur-[1.5px] space-y-4">
               <CaptainLobbyStatusCard readiness={readiness} realtimeOnlineIds={onlineIds} />
@@ -282,9 +282,9 @@ export const RouletteOperatorPortal: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="space-y-6">
+          <div className="flex-1 flex flex-col gap-5 min-h-0">
             <CaptainLobbyStatusCard readiness={readiness} realtimeOnlineIds={onlineIds} />
-            <div className="grid gap-6 lg:grid-cols-12 items-stretch">
+            <div className="grid gap-6 lg:grid-cols-12 flex-1 items-stretch min-h-0">
               <div className="lg:col-span-7 glass-card flex flex-col items-center justify-center rounded-3xl p-8 text-center space-y-4">
                 <div
                   className={`flex h-16 w-16 items-center justify-center rounded-2xl border ${
@@ -386,52 +386,31 @@ export const RouletteOperatorPortal: React.FC = () => {
         )}
       </main>
 
-      {/* Admin -> Roulette Handler Middle Screen "Continue to Spin" Pop-Up */}
+      {/* Admin -> Roulette Handler Floating Glassmorphism Pill */}
       <AnimatePresence>
         {cueModalOpen && (
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+            initial={{ opacity: 0, y: -16, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -12, scale: 0.94 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+            className="pointer-events-none fixed inset-x-0 top-20 z-50 flex justify-center px-4"
           >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.78, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-              data-keep-dark="true"
-              className="relative w-full max-w-md rounded-3xl border-2 border-amber-400/60 bg-[#090F1D]/95 p-7 text-center shadow-[0_30px_90px_rgba(0,0,0,0.75)]"
-            >
+            <div className="glass-panel pointer-events-auto inline-flex items-center gap-2.5 rounded-full border border-emerald-400/45 px-5 py-2.5 shadow-[0_14px_40px_rgba(16,185,129,0.28)] backdrop-blur-2xl">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400 animate-ping" />
+              <Disc3 className="h-4 w-4 shrink-0 text-[#0DC0E8] animate-spin" />
+              <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-white">
+                Host is Ready
+              </span>
               <button
                 type="button"
                 onClick={() => void handleDismissCue()}
-                aria-label="Close spin prompt"
-                className="absolute right-4 top-4 rounded-full border border-white/15 bg-white/5 p-1.5 text-slate-300 hover:text-white transition"
+                aria-label="Dismiss Host Ready pill"
+                className="ml-1 inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/15 bg-white/5 text-slate-300 hover:text-white transition"
               >
-                <X className="h-4 w-4" />
+                <X className="h-3.5 w-3.5" />
               </button>
-
-              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-400/50 bg-gradient-to-br from-red-600 via-orange-600 to-amber-500 text-white shadow-lg">
-                <Disc3 className="h-8 w-8 animate-spin" />
-              </div>
-
-              <h3 className="font-display text-3xl font-black uppercase tracking-wide text-white">
-                Continue to Spin
-              </h3>
-              <p className="mt-2 text-sm text-slate-300">
-                Admin Host is ready for the next player. Spin the Roulette wheel to draw the next player live!
-              </p>
-
-              <button
-                type="button"
-                onClick={() => void handleDismissCue()}
-                className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-red-600 via-orange-600 to-amber-500 px-6 py-3.5 text-sm font-black uppercase tracking-wider text-white shadow-lg transition hover:brightness-110"
-              >
-                <Disc3 className="h-4 w-4" />
-                Continue to Spin
-              </button>
-            </motion.div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

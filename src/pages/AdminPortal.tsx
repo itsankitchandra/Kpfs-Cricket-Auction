@@ -270,7 +270,7 @@ export const AdminPortal: React.FC = () => {
         </div>
       </header>
 
-      <main className="w-full flex-1 px-4 py-5 sm:px-6 lg:px-8">
+      <main className="w-full flex-1 flex flex-col min-h-0 px-4 py-4 sm:px-6 lg:px-8">
         {activeTab === 'stage' && (
           <AdminStageTab
             snapshot={snapshot}

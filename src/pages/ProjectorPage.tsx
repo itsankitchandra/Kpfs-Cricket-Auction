@@ -271,9 +271,9 @@ export const ProjectorPage: React.FC = () => {
       </header>
 
       {/* Main Projector Canvas */}
-      <main className="w-full flex-1 flex flex-col justify-center px-4 sm:px-6 lg:px-8 py-3">
+      <main className="w-full flex-1 flex flex-col px-4 sm:px-6 lg:px-8 py-4 min-h-0">
         {tab === 'welcome' && (
-          <div className="rounded-3xl border border-white/15 bg-[#0A1633]/85 p-10 sm:p-16 text-center shadow-2xl">
+          <div className="flex-1 flex flex-col items-center justify-center rounded-3xl border border-white/15 bg-[#0A1633]/85 p-10 sm:p-16 text-center shadow-2xl">
             <Trophy className="mx-auto h-16 w-16 text-[#FFD21F] mb-5" />
             <div className="text-xs font-extrabold uppercase tracking-[0.3em] text-[#0DC0E8]">
               Welcome To
@@ -316,7 +316,7 @@ export const ProjectorPage: React.FC = () => {
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.985 }}
                 transition={{ duration: 0.25 }}
-                className="relative flex min-h-[calc(100vh-5.5rem)] w-full items-center justify-center overflow-hidden"
+                className="relative flex flex-1 min-h-[420px] w-full items-center justify-center overflow-hidden"
               >
                 {/* Softly faded visible Projector stage behind unboxed Spinning Wheel */}
                 <div className="pointer-events-none select-none absolute inset-0 opacity-25 blur-[2px]">
@@ -343,6 +343,7 @@ export const ProjectorPage: React.FC = () => {
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.985 }}
                 transition={{ duration: 0.25 }}
+                className="flex-1 flex flex-col min-h-0"
               >
                 <ProjectorStageView
                   theme={activeTheme}
@@ -355,7 +356,7 @@ export const ProjectorPage: React.FC = () => {
         )}
 
         {tab === 'teams' && (
-          <div className="space-y-4">
+          <div className="flex-1 flex flex-col gap-4 min-h-0">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/15 bg-[#0A1633]/85 px-4 py-3">
               <div className="flex items-center gap-2">
                 <Users className="h-5 w-5 text-[#0DC0E8]" />
@@ -516,7 +517,7 @@ export const ProjectorPage: React.FC = () => {
         )}
 
         {tab === 'players' && (
-          <div className="space-y-5">
+          <div className="flex-1 flex flex-col gap-5 min-h-0">
             {/* Sleek KPFS Filter & View Bar */}
             <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3.5">
               <div className="flex flex-wrap items-center gap-2">

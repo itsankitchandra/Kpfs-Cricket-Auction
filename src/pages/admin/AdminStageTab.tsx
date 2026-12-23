@@ -118,14 +118,14 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
   const nextIncrement = getIncrementForBid(stage.currentBid, settings.slabs);
 
   return (
-    <div className="space-y-4">
+    <div className="flex-1 flex flex-col gap-4 min-h-0">
       {readiness && (
         <CaptainLobbyStatusCard readiness={readiness} realtimeOnlineIds={realtimeOnlineIds} />
       )}
 
-      <div className="grid gap-5 lg:grid-cols-12 items-stretch">
+      <div className="flex-1 grid gap-5 lg:grid-cols-12 items-stretch min-h-0">
         {/* LEFT: Stage Command Center */}
-      <div className="lg:col-span-8 flex flex-col gap-4">
+      <div className="lg:col-span-8 flex flex-col gap-4 min-h-0">
         {/* Stage Roulette Cue Bar (All player selection happens strictly via Roulette Spin) */}
         <div className="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -156,7 +156,7 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
 
         {/* Active Spotlight Stage */}
         {!activePlayer ? (
-          <div className="glass-card rounded-3xl p-10 sm:p-12 text-center">
+          <div className="glass-card flex-1 min-h-[260px] flex flex-col items-center justify-center rounded-3xl p-8 sm:p-12 text-center">
             <Radio className="mx-auto h-11 w-11 text-[#0DC0E8] mb-3 animate-pulse" />
             <h3 className="font-geo text-2xl font-extrabold text-white">
               Waiting for Roulette Handler&apos;s Spin
@@ -171,7 +171,7 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.15 }}
-            className="glass-card relative overflow-hidden rounded-3xl p-5 sm:p-6 shadow-2xl"
+            className="glass-card relative flex-1 min-h-[280px] flex flex-col justify-between overflow-hidden rounded-3xl p-5 sm:p-6 shadow-2xl"
           >
             <HighestBidCenterPop
               status={stage.status}
@@ -546,10 +546,10 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
       </div>
 
       {/* RIGHT: Live Bid Feed (Admin Only) */}
-      <div className="lg:col-span-4 flex flex-col gap-4">
+      <div className="lg:col-span-4 flex flex-col gap-4 min-h-0">
         {/* Live Bid Feed (Admin Only) */}
-        <div className="glass-card rounded-2xl p-4 flex-1 flex flex-col">
-          <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2.5">
+        <div className="glass-card rounded-2xl p-4 flex-1 flex flex-col min-h-[260px]">
+          <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2.5 shrink-0">
             <div className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-[#0DC0E8]" />
               <h3 className="font-geo text-sm font-extrabold uppercase text-white">
@@ -567,11 +567,11 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
           </div>
 
           {activePlayerBids.length === 0 ? (
-            <div className="py-10 text-center text-xs text-slate-500">
+            <div className="flex-1 flex items-center justify-center py-8 text-center text-xs text-slate-500">
               Bids will stream here in real time.
             </div>
           ) : (
-            <div className="space-y-1.5 max-h-[440px] flex-1 overflow-y-auto pr-1">
+            <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-1">
               {activePlayerBids.map((bid, idx) => {
                 const bidder = profileMap.get(bid.userId);
                 return (

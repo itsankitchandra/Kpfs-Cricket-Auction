@@ -185,7 +185,7 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
 
   // Helper wraps selected theme cleanly with Team Purses Bar
   const wrapWithBars = (themeCard: React.ReactNode) => (
-    <div data-keep-dark="true">
+    <div data-keep-dark="true" className={!isPreview ? 'flex-1 flex flex-col min-h-0' : undefined}>
       {!isPreview && (
         <HighestBidCenterPop
           status={stage.status}
@@ -223,7 +223,7 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
     return wrapWithBars(
       <div
         className={`relative overflow-hidden rounded-3xl border border-blue-400/35 shadow-2xl ${
-          isPreview ? 'p-5' : 'p-6 sm:p-8 min-h-[calc(100vh-11.5rem)]'
+          isPreview ? 'p-5' : 'p-6 sm:p-8 flex-1 min-h-[420px]'
         } flex flex-col justify-between`}
         style={{
           background:
@@ -308,7 +308,7 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
     return wrapWithBars(
       <div
         className={`relative overflow-hidden rounded-3xl border border-purple-400/40 shadow-2xl ${
-          isPreview ? 'p-5' : 'p-6 sm:p-8 min-h-[calc(100vh-11.5rem)]'
+          isPreview ? 'p-5' : 'p-6 sm:p-8 flex-1 min-h-[420px]'
         } flex flex-col justify-between`}
         style={{
           background: 'linear-gradient(135deg, #2E1065 0%, #4C1D95 48%, #1E1B4B 100%)',
@@ -363,7 +363,7 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
     return wrapWithBars(
       <div
         className={`relative overflow-hidden rounded-3xl border border-fuchsia-400/45 shadow-2xl ${
-          isPreview ? 'p-5' : 'p-6 sm:p-8 min-h-[calc(100vh-11.5rem)]'
+          isPreview ? 'p-5' : 'p-6 sm:p-8 flex-1 min-h-[420px]'
         } flex flex-col justify-between`}
         style={{
           background: 'linear-gradient(125deg, #701A75 0%, #A21CAF 45%, #3B0764 100%)',
@@ -421,7 +421,7 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
     return wrapWithBars(
       <div
         className={`relative overflow-hidden rounded-3xl border-2 border-[#0DC0E8]/60 bg-[#04070E] shadow-[0_0_50px_-10px_rgba(13,192,232,0.5)] ${
-          isPreview ? 'p-5' : 'p-6 sm:p-8 min-h-[calc(100vh-11.5rem)]'
+          isPreview ? 'p-5' : 'p-6 sm:p-8 flex-1 min-h-[420px]'
         } flex flex-col justify-between`}
       >
         {verdictOverlay}
