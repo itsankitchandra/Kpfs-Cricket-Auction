@@ -19,6 +19,7 @@ import {
 } from '../services/auctionBackend';
 import { formatCurrency } from '../utils/formatters';
 import { soundEngine } from '../utils/sound';
+import { attachCircularWheelScrollLock, isPointInsideWheelCircle } from '../utils/wheelScrollLock';
 import { PlayerAvatar } from './PlayerAvatar';
 
 export const ROULETTE_SPIN_DURATION_MS = 3400;
@@ -263,6 +264,13 @@ interface CasinoRouletteWheelDiscProps {
   rotorRef?: React.Ref<HTMLDivElement>;
   ballRef?: React.Ref<HTMLDivElement>;
   ballTranslateRef?: React.Ref<SVGGElement>;
+  wheelDiscRef?: React.Ref<HTMLDivElement>;
+  discInteractive?: boolean;
+  discCursorClass?: string;
+  onDiscPointerDown?: React.PointerEventHandler<HTMLDivElement>;
+  onDiscPointerMove?: React.PointerEventHandler<HTMLDivElement>;
+  onDiscPointerUp?: React.PointerEventHandler<HTMLDivElement>;
+  onDiscPointerCancel?: React.PointerEventHandler<HTMLDivElement>;
   winnerIndex: number;
   highlightWinner: boolean;
   wheelTheme?: RouletteThemeId;
@@ -274,6 +282,13 @@ export const CasinoRouletteWheelDisc: React.FC<CasinoRouletteWheelDiscProps> = (
   rotorRef,
   ballRef,
   ballTranslateRef,
+  wheelDiscRef,
+  discInteractive = false,
+  discCursorClass = '',
+  onDiscPointerDown,
+  onDiscPointerMove,
+  onDiscPointerUp,
+  onDiscPointerCancel,
   winnerIndex,
   highlightWinner,
   wheelTheme = DEFAULT_ROULETTE_THEME,
@@ -294,7 +309,7 @@ export const CasinoRouletteWheelDisc: React.FC<CasinoRouletteWheelDiscProps> = (
   return (
     <div
       data-keep-dark="true"
-      className={`relative mx-auto flex items-center justify-center select-none ${sizeClass}`}
+      className={`pointer-events-none relative mx-auto flex items-center justify-center select-none ${sizeClass}`}
     >
       {/* Top Diamond Pointer */}
       <div className="pointer-events-none absolute -top-2.5 left-1/2 z-30 -translate-x-1/2">
@@ -310,9 +325,26 @@ export const CasinoRouletteWheelDisc: React.FC<CasinoRouletteWheelDiscProps> = (
         />
       </div>
 
-      {/* Unboxed Direct Circular Wheel (GPU-composited rotor & ball layers) */}
+      {/* Unboxed Direct Circular Wheel (GPU-composited rotor & ball layers; exact circular touch/pointer zone) */}
       <div
+        ref={wheelDiscRef}
+        onPointerDown={onDiscPointerDown}
+        onPointerMove={onDiscPointerMove}
+        onPointerUp={onDiscPointerUp}
+        onPointerCancel={onDiscPointerCancel}
+        style={
+          discInteractive
+            ? {
+                touchAction: 'none',
+                overscrollBehavior: 'none',
+                WebkitTouchCallout: 'none',
+                userSelect: 'none',
+              }
+            : undefined
+        }
         className={`relative h-full w-full rounded-full border-[7px] p-2.5 ${
+          discInteractive ? 'pointer-events-auto' : 'pointer-events-none'
+        } ${discCursorClass} ${
           isKpfs
             ? 'border-[#0DC0E8]/70 bg-gradient-to-br from-[#142552] via-[#09132B] to-[#060A14] shadow-[0_24px_80px_rgba(6,10,20,0.8),0_0_44px_rgba(13,192,232,0.26),inset_0_0_30px_rgba(4,217,157,0.24)]'
             : 'border-amber-500/55 bg-gradient-to-br from-slate-900 via-[#090D16] to-slate-950 shadow-[0_24px_80px_rgba(0,0,0,0.65),inset_0_0_28px_rgba(245,158,11,0.28)]'
@@ -1493,7 +1525,14 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
     onAfterOpen,
   ]);
 
-  // Direct touch / PC mouse drag-spin physics (Operator ONLY)
+  // Direct touch / PC mouse drag-spin physics (Operator ONLY, strictly within circular wheel boundary)
+  useEffect(() => {
+    if (mode !== 'operator') return undefined;
+    const discEl = wheelBoxRef.current;
+    if (!discEl) return undefined;
+    return attachCircularWheelScrollLock(discEl);
+  }, [mode]);
+
   const getPointerAngleFromCenter = (clientX: number, clientY: number) => {
     const rect = wheelBoxRef.current?.getBoundingClientRect();
     if (!rect) return 0;
@@ -1506,6 +1545,10 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
 
   const handleWheelPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!canOperatorTouchSpin) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!isPointInsideWheelCircle(e.clientX, e.clientY, wheelBoxRef.current?.getBoundingClientRect())) {
+      return;
+    }
     pointerActiveRef.current = true;
     pointerDownAtRef.current = Date.now();
     dragStartWheelRef.current = wheelAngleRef.current;
@@ -1514,7 +1557,11 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
     setIsDraggingWheel(true);
     lastPointerAngleRef.current = getPointerAngleFromCenter(e.clientX, e.clientY);
     lastMoveTsRef.current = performance.now();
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore synthetic pointer capture error
+    }
   };
 
   const handleWheelPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1559,7 +1606,13 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
     if (!pointerActiveRef.current) return;
     pointerActiveRef.current = false;
     setIsDraggingWheel(false);
-    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    try {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore synthetic pointer capture error
+    }
 
     if (!canOperatorTouchSpin) return;
 
@@ -1593,27 +1646,26 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
     <div className="relative flex w-full flex-col items-center justify-center bg-transparent py-3 select-none">
       <div className="relative flex w-full max-w-2xl items-center justify-center">
         <motion.div
-          ref={wheelBoxRef}
-          onPointerDown={handleWheelPointerDown}
-          onPointerMove={handleWheelPointerMove}
-          onPointerUp={handleWheelPointerUp}
-          onPointerCancel={handleWheelPointerUp}
-          style={{ touchAction: canOperatorTouchSpin ? 'none' : 'auto' }}
           animate={
             phase === 'landed' && !funSpinActive
               ? { scale: 0.94, opacity: 0.45, filter: 'blur(2px)' }
               : { scale: isDraggingWheel ? 1.02 : 1, opacity: 1 }
           }
           transition={{ duration: 0.3 }}
-          className={`flex items-center justify-center ${
-            canOperatorTouchSpin ? 'cursor-grab active:cursor-grabbing' : 'pointer-events-none'
-          }`}
+          className="pointer-events-none flex items-center justify-center"
         >
           <CasinoRouletteWheelDisc
             slots={slots}
             rotorRef={rotorRef}
             ballRef={ballRef}
             ballTranslateRef={ballTranslateRef}
+            wheelDiscRef={wheelBoxRef}
+            discInteractive={mode === 'operator'}
+            discCursorClass={canOperatorTouchSpin ? 'cursor-grab active:cursor-grabbing' : ''}
+            onDiscPointerDown={handleWheelPointerDown}
+            onDiscPointerMove={handleWheelPointerMove}
+            onDiscPointerUp={handleWheelPointerUp}
+            onDiscPointerCancel={handleWheelPointerUp}
             winnerIndex={funSpinActive ? funWinnerIdx : winnerIndex}
             highlightWinner={phase !== 'idle' && !isArmingActive}
             wheelTheme={wheelTheme}
