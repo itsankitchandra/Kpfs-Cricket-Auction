@@ -10,7 +10,7 @@ export type PlayerStatus = 'available' | 'sold' | 'unsold';
 
 export type StageStatus = 'waiting' | 'live' | 'paused' | 'sold' | 'unsold';
 
-export type AdminTab = 'stage' | 'dashboards' | 'players' | 'bidders' | 'broadcast' | 'settings' | 'event';
+export type AdminTab = 'stage' | 'dashboards' | 'players' | 'bidders' | 'settings' | 'event';
 
 export type WelcomeAnimationStyle = 'stadium' | 'minimal' | 'broadcast';
 

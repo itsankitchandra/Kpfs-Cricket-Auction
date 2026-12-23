@@ -206,10 +206,19 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
   const teamsText = `${teamsCount} ${teamsCount === 1 ? 'Team' : 'Teams'}`;
   const playersText = getLivePlayerSummary(counts);
 
+  // Dynamically fit Event Name onto a single horizontal line across mobile, admin preview & 4K projector
+  const trimmedName = eventProfile.eventName.trim();
+  const estimatedEm = Math.max(10, trimmedName.length * 0.71);
+  const maxCqw = Math.min(isPreview ? 4.3 : 4.6, 86 / estimatedEm);
+  const titleFontSize = isPreview
+    ? `clamp(0.75rem, ${maxCqw.toFixed(2)}cqw, 2.35rem)`
+    : `clamp(0.85rem, ${maxCqw.toFixed(2)}cqw, 3.85rem)`;
+
   return (
     <section
       ref={sectionRef}
       data-welcome-style={welcomeStyle}
+      style={{ containerType: 'inline-size' }}
       className={`welcome-stage-card relative w-full overflow-hidden flex flex-col items-center justify-center ${
         isPreview
           ? 'min-h-[390px] rounded-2xl'
@@ -264,8 +273,8 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
       {/* 4. Hero Centerpiece Content (Replays cleanly via key={replayKey}) */}
       <div
         key={replayKey}
-        className={`relative z-10 w-full max-w-5xl mx-auto flex flex-col items-center text-center ${
-          isPreview ? 'px-5 py-7' : 'px-6 sm:px-10 py-14'
+        className={`relative z-10 w-full max-w-[1440px] mx-auto flex flex-col items-center text-center ${
+          isPreview ? 'px-4 py-7' : 'px-4 sm:px-8 py-14'
         }`}
       >
         {/* Animated Trophy Emblem with Pulsing Halo & Diagonal Sheen */}
@@ -303,19 +312,17 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
           WELCOME TO
         </p>
 
-        {/* Dynamic Live Event Title */}
+        {/* Dynamic Live Event Title (Always single horizontal line) */}
         <h1
-          className={`welcome-reveal-title welcome-gradient-title font-black uppercase max-w-4xl px-2 ${
+          className={`welcome-reveal-title welcome-gradient-title font-black uppercase w-full whitespace-nowrap px-2 ${
             isPreview ? 'mb-3' : 'mb-5'
           }`}
           style={{
             animationDelay: '0.28s',
-            fontSize: isPreview
-              ? 'clamp(1.35rem, 2.5vw, 2.15rem)'
-              : 'clamp(1.9rem, 4.4vw, 4.1rem)',
+            fontSize: titleFontSize,
           }}
         >
-          {eventProfile.eventName}
+          {trimmedName}
         </h1>
 
         {/* Subtitle with Accent Hairlines */}

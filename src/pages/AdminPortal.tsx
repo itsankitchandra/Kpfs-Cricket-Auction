@@ -7,7 +7,6 @@ import {
   Gavel,
   LogOut,
   MonitorPlay,
-  Palette,
   ShieldCheck,
   Users,
   Volume2,
@@ -24,7 +23,6 @@ import { AdminStageTab } from './admin/AdminStageTab';
 import { AdminDraftMatrixTab } from './admin/AdminDraftMatrixTab';
 import { AdminPlayersTab } from './admin/AdminPlayersTab';
 import { AdminBiddersTab } from './admin/AdminBiddersTab';
-import { AdminBroadcastTab } from './admin/AdminBroadcastTab';
 import { AdminRulesResultsTab } from './admin/AdminRulesResultsTab';
 import { AdminEventProfileTab } from './admin/AdminEventProfileTab';
 
@@ -33,7 +31,6 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ComponentType<{ cla
   { id: 'dashboards', label: 'Boards', icon: ClipboardList },
   { id: 'players', label: 'Players', icon: Users },
   { id: 'bidders', label: 'Teams', icon: ShieldCheck },
-  { id: 'broadcast', label: 'Themes', icon: Palette },
   { id: 'settings', label: 'Rules', icon: BarChart3 },
   { id: 'event', label: 'Event Profile', icon: Award },
 ];
@@ -314,13 +311,6 @@ export const AdminPortal: React.FC = () => {
         )}
         {activeTab === 'bidders' && (
           <AdminBiddersTab snapshot={snapshot} onRefresh={refresh} />
-        )}
-        {activeTab === 'broadcast' && (
-          <AdminBroadcastTab
-            snapshot={snapshot}
-            onRefresh={refresh}
-            onOpenEventProfile={() => setActiveTab('event')}
-          />
         )}
         {activeTab === 'settings' && (
           <AdminRulesResultsTab snapshot={snapshot} onRefresh={refresh} />

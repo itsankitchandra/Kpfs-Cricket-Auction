@@ -399,8 +399,8 @@ html.light .welcome-ring-pulse {
   -webkit-text-fill-color: transparent !important;
   filter: drop-shadow(0 6px 24px rgba(31, 209, 139, 0.2));
   animation: welcome-gradient-flow 7s linear infinite;
-  text-wrap: balance;
-  line-height: 1.12;
+  white-space: nowrap;
+  line-height: 1.15;
   letter-spacing: -0.025em;
 }
 
