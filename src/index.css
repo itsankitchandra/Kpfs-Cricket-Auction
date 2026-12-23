@@ -896,6 +896,13 @@ html.dark .playground-cam-btn.is-active {
   transition: opacity 0.26s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.playground-auction-pill:hover::after {
+  opacity: 0.75;
+}
+.playground-auction-pill:active {
+  transform: scale(0.95);
+}
+
 /* Smooth gradual Cricket Arena -> Cricket Playground reveal */
 .welcome-arena-overlay {
   transition:

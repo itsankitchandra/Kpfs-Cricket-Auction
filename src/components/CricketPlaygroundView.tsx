@@ -4451,19 +4451,22 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
 
         <button
           type="button"
+          onPointerDown={(e) => {
+            if (e.button === 0) onEnterStage?.();
+          }}
           onClick={() => onEnterStage?.()}
-          className={`welcome-cta-btn group relative overflow-hidden rounded-full text-white font-geo font-extrabold tracking-[0.14em] uppercase flex items-center gap-2 cursor-pointer shadow-lg active:scale-95 transition-transform ${
-            isPreview
-              ? 'px-4 py-1.5 text-[10px]'
-              : 'px-6 py-2.5 text-xs sm:text-[13px]'
+          aria-label="Auction"
+          className={`playground-cam-dock playground-auction-pill group relative rounded-full inline-flex items-center justify-center cursor-pointer transition-transform duration-150 ${
+            isPreview ? 'scale-90' : ''
           }`}
         >
-          <span className="welcome-cta-shimmer pointer-events-none" />
-          <span className="relative z-10">Enter Live Stage</span>
-          <ArrowRight
-            className="relative z-10 w-3.5 h-3.5 transition-transform duration-150 group-hover:translate-x-0.5"
-            strokeWidth={2.6}
-          />
+          <span className="playground-cam-btn is-active inline-flex items-center gap-1.5">
+            <span>Auction</span>
+            <ArrowRight
+              className="w-3.5 h-3.5 transition-transform duration-150 group-hover:translate-x-0.5"
+              strokeWidth={2.4}
+            />
+          </span>
         </button>
       </div>
     </div>
