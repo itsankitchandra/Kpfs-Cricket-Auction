@@ -1,17 +1,19 @@
 import React from 'react';
-import { CheckCircle2, Clock, Radio, Users } from 'lucide-react';
+import { CheckCircle2, Clock, Radio, RotateCcw, Users } from 'lucide-react';
 import { LobbyReadiness } from '../types/auction';
 
 interface CaptainLobbyStatusCardProps {
   readiness: LobbyReadiness;
   realtimeOnlineIds?: string[];
   compact?: boolean;
+  onOpenRewind?: () => void;
 }
 
 export const CaptainLobbyStatusCard: React.FC<CaptainLobbyStatusCardProps> = ({
   readiness,
   realtimeOnlineIds = [],
   compact = false,
+  onOpenRewind,
 }) => {
   const onlineSet = new Set(realtimeOnlineIds);
   const enriched = readiness.captains.map((c) => ({
@@ -68,6 +70,17 @@ export const CaptainLobbyStatusCard: React.FC<CaptainLobbyStatusCardProps> = ({
 
         {/* Counters */}
         <div className="flex items-center gap-2 text-xs">
+          {onOpenRewind && (
+            <button
+              type="button"
+              onClick={onOpenRewind}
+              title="Open Auction Rewind & Lobby Reset"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/45 bg-amber-500/15 px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider text-amber-300 hover:bg-amber-500/25 transition shadow-sm"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Rewind
+            </button>
+          )}
           <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-center">
             <div className="text-[9px] font-bold uppercase text-emerald-300">Active</div>
             <div className="font-display text-lg font-extrabold text-white leading-tight">

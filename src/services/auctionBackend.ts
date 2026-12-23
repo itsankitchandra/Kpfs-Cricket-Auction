@@ -197,6 +197,16 @@ export interface AuctionBackendAdapter {
     syncPoolBasePrices?: boolean
   ): Promise<void>;
   resetStageAndBids(): Promise<void>;
+  rewindAuction(input: {
+    mode: 'whole' | 'selected';
+    playerIds?: string[];
+    confirmText: string;
+  }): Promise<{
+    ok: boolean;
+    rewoundSold: number;
+    rewoundUnsold: number;
+    refundedTotal: number;
+  }>;
 
   // Public Broadcast (OBS Overlay / Projector) & Self-Registration
   fetchEventProfile(): Promise<EventProfile>;

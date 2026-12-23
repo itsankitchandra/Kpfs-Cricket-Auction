@@ -21,6 +21,7 @@ import { auctionBackend } from '../../services/backend';
 import { useToast } from '../../context/ToastContext';
 import { PlayerAvatar } from '../../components/PlayerAvatar';
 import { CaptainLobbyStatusCard } from '../../components/CaptainLobbyStatusCard';
+import { AdminRewindPage } from '../../components/AdminRewindPage';
 import { HighestBidCenterPop } from '../../components/HighestBidCenterPop';
 import { ROLE_META, formatCurrency } from '../../utils/formatters';
 import {
@@ -52,6 +53,7 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
   );
 
   const [busy, setBusy] = useState(false);
+  const [rewindPageOpen, setRewindPageOpen] = useState(false);
 
   const prevStatusRef = useRef(stage.status);
   const prevBidRef = useRef(stage.currentBid);
@@ -117,10 +119,24 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
 
   const nextIncrement = getIncrementForBid(stage.currentBid, settings.slabs);
 
+  if (rewindPageOpen) {
+    return (
+      <AdminRewindPage
+        snapshot={snapshot}
+        onBack={() => setRewindPageOpen(false)}
+        onRefresh={onRefresh}
+      />
+    );
+  }
+
   return (
     <div className="flex-1 flex flex-col gap-4 min-h-0">
       {readiness && (
-        <CaptainLobbyStatusCard readiness={readiness} realtimeOnlineIds={realtimeOnlineIds} />
+        <CaptainLobbyStatusCard
+          readiness={readiness}
+          realtimeOnlineIds={realtimeOnlineIds}
+          onOpenRewind={() => setRewindPageOpen(true)}
+        />
       )}
 
       <div className="flex-1 grid gap-5 lg:grid-cols-12 items-stretch min-h-0">

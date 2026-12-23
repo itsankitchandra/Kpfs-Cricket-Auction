@@ -1,0 +1,253 @@
+import { createClient } from '@supabase/supabase-js';
+
+interface RewindAuctionBody {
+  mode?: 'whole' | 'selected';
+  playerIds?: string[];
+  confirmText?: string;
+}
+
+export default async function handler(req: any, res: any) {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceRoleKey) {
+    return res.status(500).json({ error: 'Server missing SUPABASE_SERVICE_ROLE_KEY configuration.' });
+  }
+
+  const authHeader = req.headers?.authorization || '';
+  const jwt = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!jwt) {
+    return res.status(401).json({ error: 'Missing Authorization Bearer token.' });
+  }
+
+  const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(jwt);
+  if (userErr || !userData.user) {
+    return res.status(401).json({ error: userErr?.message || 'Invalid session token.' });
+  }
+
+  const { data: callerProfile, error: callerErr } = await supabaseAdmin
+    .from('profiles')
+    .select('role')
+    .eq('id', userData.user.id)
+    .single();
+
+  if (callerErr || !callerProfile || callerProfile.role !== 'admin') {
+    return res.status(403).json({ error: 'Only Admins can rewind the auction.' });
+  }
+
+  let body: RewindAuctionBody;
+  try {
+    body = (typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {}) as RewindAuctionBody;
+  } catch {
+    return res.status(400).json({ error: 'Invalid JSON request body.' });
+  }
+
+  if (String(body.confirmText ?? '').trim() !== 'CONFIRM') {
+    return res.status(400).json({ error: 'Type CONFIRM in uppercase to authorize auction rewind.' });
+  }
+
+  const mode = body.mode === 'whole' ? 'whole' : 'selected';
+  const nowIso = new Date().toISOString();
+
+  const { data: allPlayers, error: playersErr } = await supabaseAdmin
+    .from('players')
+    .select('id, status, sold_to_user_id, sold_price');
+
+  if (playersErr) {
+    return res.status(500).json({ error: playersErr.message });
+  }
+
+  const resetStageToLobby = async () => {
+    const { error: stageErr } = await supabaseAdmin
+      .from('auction_state')
+      .update({
+        active_player_id: null,
+        status: 'waiting',
+        current_bid: 0,
+        bid_count: 0,
+        highest_bidder_id: null,
+        round_started_at: null,
+        round_ends_at: null,
+        paused_remaining_seconds: null,
+        roulette_spin_id: null,
+        roulette_player_id: null,
+        roulette_pocket_color: null,
+        roulette_slots: [],
+        roulette_started_at: null,
+        roulette_open: true,
+        roulette_cue_at: null,
+        updated_at: nowIso,
+      })
+      .eq('id', 1);
+    if (stageErr) throw new Error(stageErr.message);
+  };
+
+  if (mode === 'whole') {
+    const soldPlayers = (allPlayers ?? []).filter((p) => p.status === 'sold');
+    const unsoldPlayers = (allPlayers ?? []).filter((p) => p.status === 'unsold');
+    const refundedTotal = soldPlayers.reduce(
+      (sum, p) => sum + Math.max(0, Number(p.sold_price ?? 0)),
+      0
+    );
+
+    const { error: bidDelErr } = await supabaseAdmin
+      .from('bids')
+      .delete()
+      .neq('id', '00000000-0000-0000-0000-000000000000');
+    if (bidDelErr) return res.status(500).json({ error: bidDelErr.message });
+
+    const { error: plyUpdErr } = await supabaseAdmin
+      .from('players')
+      .update({
+        status: 'available',
+        sold_to_user_id: null,
+        sold_price: null,
+        sold_at: null,
+      })
+      .neq('id', '00000000-0000-0000-0000-000000000000');
+    if (plyUpdErr) return res.status(500).json({ error: plyUpdErr.message });
+
+    const { data: captains, error: capErr } = await supabaseAdmin
+      .from('profiles')
+      .select('id, total_purse')
+      .eq('role', 'user');
+    if (capErr) return res.status(500).json({ error: capErr.message });
+
+    for (const c of captains ?? []) {
+      const { error: refErr } = await supabaseAdmin
+        .from('profiles')
+        .update({ remaining_purse: c.total_purse })
+        .eq('id', c.id);
+      if (refErr) return res.status(500).json({ error: refErr.message });
+    }
+
+    try {
+      await resetStageToLobby();
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed resetting stage state.',
+      });
+    }
+
+    return res.status(200).json({
+      ok: true,
+      rewoundSold: soldPlayers.length,
+      rewoundUnsold: unsoldPlayers.length,
+      refundedTotal,
+    });
+  }
+
+  // Selective rewind for picked Sold & Unsold player IDs
+  const requestedIds = Array.isArray(body.playerIds)
+    ? Array.from(new Set(body.playerIds.map((id) => String(id).trim()).filter(Boolean)))
+    : [];
+
+  if (requestedIds.length === 0) {
+    return res.status(400).json({ error: 'Select at least one Sold or Unsold player to rewind.' });
+  }
+
+  const targetIdSet = new Set(requestedIds);
+  const targetPlayers = (allPlayers ?? []).filter(
+    (p) => targetIdSet.has(p.id) && (p.status === 'sold' || p.status === 'unsold')
+  );
+
+  if (targetPlayers.length === 0) {
+    return res.status(400).json({ error: 'No Sold or Unsold players matched your selection.' });
+  }
+
+  const targetIds = targetPlayers.map((p) => p.id);
+  const targetSold = targetPlayers.filter((p) => p.status === 'sold');
+  const targetUnsold = targetPlayers.filter((p) => p.status === 'unsold');
+
+  const refundByCaptain = new Map<string, number>();
+  let refundedTotal = 0;
+  for (const p of targetSold) {
+    const price = Math.max(0, Number(p.sold_price ?? 0));
+    refundedTotal += price;
+    if (p.sold_to_user_id && price > 0) {
+      refundByCaptain.set(
+        p.sold_to_user_id,
+        (refundByCaptain.get(p.sold_to_user_id) ?? 0) + price
+      );
+    }
+  }
+
+  if (refundByCaptain.size > 0) {
+    const captainIds = Array.from(refundByCaptain.keys());
+    const { data: capRows, error: capErr } = await supabaseAdmin
+      .from('profiles')
+      .select('id, total_purse, remaining_purse')
+      .in('id', captainIds);
+    if (capErr) return res.status(500).json({ error: capErr.message });
+
+    for (const c of capRows ?? []) {
+      const refund = refundByCaptain.get(c.id) ?? 0;
+      const nextRemaining = Math.min(
+        Number(c.total_purse ?? 0),
+        Math.max(0, Number(c.remaining_purse ?? 0)) + refund
+      );
+      const { error: refErr } = await supabaseAdmin
+        .from('profiles')
+        .update({ remaining_purse: nextRemaining })
+        .eq('id', c.id);
+      if (refErr) return res.status(500).json({ error: refErr.message });
+    }
+  }
+
+  const { error: bidDelErr } = await supabaseAdmin
+    .from('bids')
+    .delete()
+    .in('player_id', targetIds);
+  if (bidDelErr) return res.status(500).json({ error: bidDelErr.message });
+
+  const { error: plyUpdErr } = await supabaseAdmin
+    .from('players')
+    .update({
+      status: 'available',
+      sold_to_user_id: null,
+      sold_price: null,
+      sold_at: null,
+    })
+    .in('id', targetIds);
+  if (plyUpdErr) return res.status(500).json({ error: plyUpdErr.message });
+
+  const remainingFinishedCount = (allPlayers ?? []).filter(
+    (p) => !targetIdSet.has(p.id) && (p.status === 'sold' || p.status === 'unsold')
+  ).length;
+
+  const { data: stageRow } = await supabaseAdmin
+    .from('auction_state')
+    .select('active_player_id, roulette_player_id')
+    .eq('id', 1)
+    .maybeSingle();
+
+  const shouldResetStage =
+    remainingFinishedCount === 0 ||
+    (stageRow?.active_player_id && targetIdSet.has(String(stageRow.active_player_id))) ||
+    (stageRow?.roulette_player_id && targetIdSet.has(String(stageRow.roulette_player_id)));
+
+  if (shouldResetStage) {
+    try {
+      await resetStageToLobby();
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed resetting stage state.',
+      });
+    }
+  }
+
+  return res.status(200).json({
+    ok: true,
+    rewoundSold: targetSold.length,
+    rewoundUnsold: targetUnsold.length,
+    refundedTotal,
+  });
+}

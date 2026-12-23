@@ -1217,41 +1217,45 @@ class SupabaseBackend implements AuctionBackendAdapter {
   }
 
   async resetStageAndBids(): Promise<void> {
+    await this.rewindAuction({ mode: 'whole', confirmText: 'CONFIRM' });
+  }
+
+  async rewindAuction(input: {
+    mode: 'whole' | 'selected';
+    playerIds?: string[];
+    confirmText: string;
+  }): Promise<{
+    ok: boolean;
+    rewoundSold: number;
+    rewoundUnsold: number;
+    refundedTotal: number;
+  }> {
     const client = this.requireClient();
-    await client.from('bids').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-    await client
-      .from('players')
-      .update({
-        status: 'available',
-        sold_to_user_id: null,
-        sold_price: null,
-        sold_at: null,
-      })
-      .neq('id', '00000000-0000-0000-0000-000000000000');
-    const { data: captains } = await client
-      .from('profiles')
-      .select('id, total_purse')
-      .eq('role', 'user');
-    for (const c of captains ?? []) {
-      await client
-        .from('profiles')
-        .update({ remaining_purse: c.total_purse })
-        .eq('id', c.id);
+    const { data: sessionData, error: sessionErr } = await client.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (sessionErr || !token) {
+      throw new Error('Your Admin session expired. Please sign in again.');
     }
-    await client
-      .from('auction_state')
-      .update({
-        active_player_id: null,
-        status: 'waiting',
-        current_bid: 0,
-        bid_count: 0,
-        highest_bidder_id: null,
-        round_started_at: null,
-        round_ends_at: null,
-        paused_remaining_seconds: null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', 1);
+
+    const res = await fetch('/api/rewind-auction', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(input),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || 'Failed rewinding auction.');
+    }
+    return data as {
+      ok: boolean;
+      rewoundSold: number;
+      rewoundUnsold: number;
+      refundedTotal: number;
+    };
   }
 
   /**
