@@ -403,6 +403,7 @@ export const ProjectorPage: React.FC = () => {
           <WelcomeStageView
             eventProfile={resolvedEventProfile}
             welcomeStyle={activeWelcomeStyle}
+            players={players}
             intensity={resolvedEventProfile.welcomeIntensity ?? 'balanced'}
             speed={resolvedEventProfile.welcomeSpeed ?? 1.0}
             soundEnabled={soundEnabled}

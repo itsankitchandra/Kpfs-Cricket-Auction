@@ -6,6 +6,7 @@ const WELCOME_THEME_IDS = [
   'broadcast',
   'aurora',
   'cricket',
+  'playground',
   'kinetic',
   'plexus',
   'orbital',

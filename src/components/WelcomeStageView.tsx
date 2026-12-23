@@ -2,11 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Trophy, User, Users } from 'lucide-react';
 import {
   EventProfile,
+  Player,
   StageStatus,
   WelcomeAnimationIntensity,
   WelcomeThemeStyleId,
 } from '../types/auction';
 import { useTheme } from '../context/ThemeContext';
+import { CricketPlaygroundView } from './CricketPlaygroundView';
 
 export interface WelcomeStageCounts {
   total: number;
@@ -18,6 +20,7 @@ export interface WelcomeStageCounts {
 export interface WelcomeStageViewProps {
   eventProfile: EventProfile;
   welcomeStyle: WelcomeThemeStyleId;
+  players?: Player[];
   intensity?: WelcomeAnimationIntensity;
   speed?: number;
   soundEnabled?: boolean;
@@ -147,6 +150,7 @@ function playWelcomeChime(type: 'soft' | 'enter', enabled: boolean) {
 export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
   eventProfile,
   welcomeStyle,
+  players,
   intensity = 'balanced',
   speed = 1.0,
   soundEnabled = false,
@@ -160,6 +164,30 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
 }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
+
+  const isPlaygroundTheme = welcomeStyle === 'playground';
+  const effectiveCanvasStyle: WelcomeThemeStyleId = isPlaygroundTheme ? 'cricket' : welcomeStyle;
+  const [introPhase, setIntroPhase] = useState<'cricket_intro' | 'crossfading' | 'live_playground'>(
+    () => (welcomeStyle === 'playground' ? 'cricket_intro' : 'live_playground')
+  );
+
+  useEffect(() => {
+    if (!isPlaygroundTheme) {
+      setIntroPhase('live_playground');
+      return;
+    }
+    setIntroPhase('cricket_intro');
+    const holdMs = Math.round(2300 / Math.max(0.75, Math.min(1.4, speed * 0.4 + 0.6)));
+    const fadeDurationMs = 1150;
+    const t1 = window.setTimeout(() => setIntroPhase('crossfading'), holdMs);
+    const t2 = window.setTimeout(() => setIntroPhase('live_playground'), holdMs + fadeDurationMs);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [isPlaygroundTheme, replayKey, speed]);
+
+  const canvasActive = !isPlaygroundTheme || introPhase !== 'live_playground';
 
   const sectionRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -186,6 +214,7 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
   }, []);
 
   useEffect(() => {
+    if (!canvasActive) return;
     const section = sectionRef.current;
     const canvas = canvasRef.current;
     if (!section || !canvas) return;
@@ -218,7 +247,7 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
       entities.plexusSignals = [];
       entities.victory = [];
 
-      if (welcomeStyle === 'stadium') {
+      if (effectiveCanvasStyle === 'stadium') {
         const count = Math.round(34 * m * scaleFactor);
         for (let i = 0; i < count; i += 1) {
           entities.stadium.push({
@@ -231,11 +260,11 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
             cIdx: i % 4,
           });
         }
-      } else if (welcomeStyle === 'broadcast') {
+      } else if (effectiveCanvasStyle === 'broadcast') {
         for (let i = 0; i < 3; i += 1) {
           entities.broadcast.push({ phase: i / 3 });
         }
-      } else if (welcomeStyle === 'cricket') {
+      } else if (effectiveCanvasStyle === 'cricket') {
         const count = Math.max(2, Math.round(3 * m));
         for (let i = 0; i < count; i += 1) {
           entities.cricket.push({
@@ -246,7 +275,7 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
             peak: 0.12 + Math.random() * 0.14,
           });
         }
-      } else if (welcomeStyle === 'plexus') {
+      } else if (effectiveCanvasStyle === 'plexus') {
         const count = Math.min(72, Math.round(44 * m * scaleFactor));
         for (let i = 0; i < count; i += 1) {
           entities.plexusNodes.push({
@@ -258,7 +287,7 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
             cIdx: i % 3,
           });
         }
-      } else if (welcomeStyle === 'victory') {
+      } else if (effectiveCanvasStyle === 'victory') {
         const count = Math.round(70 * m * scaleFactor);
         for (let i = 0; i < count; i += 1) {
           entities.victory.push({
@@ -305,7 +334,7 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
       const cols: RGB[] = [pal.indigo, pal.cyan, pal.emerald, pal.amber];
       const mouse = mouseRef.current;
 
-      switch (welcomeStyle) {
+      switch (effectiveCanvasStyle) {
         case 'stadium': {
           const sweep = Math.sin(elapsed * 0.45) * 0.16;
           const beamAlpha = (pal.dark ? 0.16 : 0.085) * m;
@@ -655,23 +684,23 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
       window.cancelAnimationFrame(animFrameId);
       ro?.disconnect();
     };
-  }, [welcomeStyle, intensity, speed, isDark, isPreview]);
+  }, [effectiveCanvasStyle, canvasActive, intensity, speed, isDark, isPreview]);
 
   useEffect(() => {
-    if (welcomeStyle !== 'orbital' && heroTiltRef.current) {
+    if (effectiveCanvasStyle !== 'orbital' && heroTiltRef.current) {
       heroTiltRef.current.style.transform = '';
     }
-  }, [welcomeStyle]);
+  }, [effectiveCanvasStyle]);
 
   useEffect(() => {
-    if (welcomeStyle === 'victory') {
+    if (effectiveCanvasStyle === 'victory') {
       const { width, height } = sizeRef.current;
       spawnBurst(width * 0.5, height * 0.52, 42);
     }
     if (replayKey > 0) {
       playWelcomeChime('soft', soundEnabled);
     }
-  }, [welcomeStyle, replayKey, spawnBurst, soundEnabled]);
+  }, [effectiveCanvasStyle, replayKey, spawnBurst, soundEnabled]);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLElement>) => {
     const el = sectionRef.current;
@@ -680,7 +709,7 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
     mouseRef.current = { px, py, active: true };
-    if (welcomeStyle === 'orbital' && heroTiltRef.current) {
+    if (effectiveCanvasStyle === 'orbital' && heroTiltRef.current) {
       const nx = px / Math.max(1, rect.width);
       const ny = py / Math.max(1, rect.height);
       const rx = (0.5 - ny) * 9;
@@ -726,27 +755,11 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
     ? `clamp(0.75rem, ${maxCqw.toFixed(2)}cqw, 2.35rem)`
     : `clamp(0.85rem, ${maxCqw.toFixed(2)}cqw, 3.85rem)`;
 
-  const isMinimal = welcomeStyle === 'minimal';
-  const isBroadcast = welcomeStyle === 'broadcast';
+  const isMinimal = effectiveCanvasStyle === 'minimal';
+  const isBroadcast = effectiveCanvasStyle === 'broadcast';
 
-  return (
-    <section
-      ref={sectionRef}
-      data-welcome-style={welcomeStyle}
-      onMouseMove={handleMouseMove}
-      onMouseLeave={handleMouseLeave}
-      style={
-        {
-          containerType: 'inline-size',
-          '--speed-mult': String(speed),
-        } as React.CSSProperties
-      }
-      className={`welcome-stage-card relative w-full overflow-hidden flex flex-col items-center justify-center ${
-        isPreview
-          ? 'min-h-[390px] rounded-2xl'
-          : 'flex-1 min-h-[calc(100vh-92px)] rounded-[28px]'
-      }`}
-    >
+  const renderArenaContent = () => (
+    <>
       {/* Traveling Gradient Laser Perimeter Border (Kinetic Frame & Orbital Halo) */}
       <div className="welcome-kinetic-laser" />
 
@@ -762,12 +775,12 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
         }}
       />
 
-      {/* DPR-Scaled Canvas 2D Engine (All 9 distinct renderers) */}
+      {/* DPR-Scaled Canvas 2D Engine */}
       <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none z-[1]" />
 
       {/* Hero Centerpiece Content */}
       <div
-        key={`${welcomeStyle}-${replayKey}`}
+        key={`${effectiveCanvasStyle}-${replayKey}`}
         className={`relative z-10 w-full max-w-[1440px] mx-auto flex flex-col items-center justify-center text-center ${
           isPreview ? 'px-4 py-6' : 'px-4 sm:px-8 py-12'
         }`}
@@ -988,6 +1001,70 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
           {playersText}
         </div>
       </div>
+    </>
+  );
+
+  if (isPlaygroundTheme) {
+    return (
+      <div
+        style={{ containerType: 'inline-size' } as React.CSSProperties}
+        className={`relative w-full overflow-hidden flex flex-col ${
+          isPreview
+            ? 'h-[390px] min-h-[390px] rounded-2xl'
+            : 'flex-1 min-h-[calc(100vh-92px)] rounded-[28px]'
+        }`}
+      >
+        <div
+          className={`welcome-playground-underlay absolute inset-0 ${
+            introPhase === 'cricket_intro' ? 'is-staging' : 'is-live'
+          }`}
+        >
+          <CricketPlaygroundView
+            players={players}
+            soundEnabled={soundEnabled}
+            speed={speed}
+            isPreview={isPreview}
+            isActive={introPhase !== 'cricket_intro'}
+          />
+        </div>
+
+        {introPhase !== 'live_playground' && (
+          <section
+            ref={sectionRef}
+            data-welcome-style="cricket"
+            onMouseMove={handleMouseMove}
+            onMouseLeave={handleMouseLeave}
+            style={{ '--speed-mult': String(speed) } as React.CSSProperties}
+            className={`welcome-stage-card welcome-arena-overlay absolute inset-0 w-full h-full overflow-hidden flex flex-col items-center justify-center z-40 ${
+              introPhase === 'crossfading' ? 'is-exiting' : ''
+            }`}
+          >
+            {renderArenaContent()}
+          </section>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <section
+      ref={sectionRef}
+      data-welcome-style={effectiveCanvasStyle}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      style={
+        {
+          containerType: 'inline-size',
+          '--speed-mult': String(speed),
+        } as React.CSSProperties
+      }
+      className={`welcome-stage-card relative w-full overflow-hidden flex flex-col items-center justify-center ${
+        isPreview
+          ? 'min-h-[390px] rounded-2xl'
+          : 'flex-1 min-h-[calc(100vh-92px)] rounded-[28px]'
+      }`}
+    >
+      {renderArenaContent()}
     </section>
   );
 };

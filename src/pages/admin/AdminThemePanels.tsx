@@ -64,6 +64,12 @@ export const WELCOME_STYLES: {
     desc: '3D perspective pitch grid & parabolic sixer ball-trajectory spark arcs.',
   },
   {
+    id: 'playground',
+    name: 'Cricket Playground',
+    isNew: true,
+    desc: 'Starts with Cricket Arena then dissolves into a live top-down stadium match using real players.',
+  },
+  {
     id: 'kinetic',
     name: 'Kinetic Frame',
     isNew: true,
@@ -241,7 +247,7 @@ export const WelcomeThemePanel: React.FC<WelcomeThemePanelProps> = ({
       const previewLabel = WELCOME_STYLES.find((s) => s.id === previewStyle)?.name ?? previewStyle;
       showToast(
         isAutoMode
-          ? `Applied Auto Mode (rotates all 9 variants, every ${cleanInterval}m steady)!`
+          ? `Applied Auto Mode (rotates all 10 variants, every ${cleanInterval}m steady)!`
           : `Applied ${previewLabel} Welcome Stage style live!`,
         'success'
       );
@@ -283,7 +289,7 @@ export const WelcomeThemePanel: React.FC<WelcomeThemePanelProps> = ({
           </div>
           <div>
             <h3 className="font-geo text-base sm:text-lg font-extrabold uppercase text-white">
-              Welcome Stage Animation Studio (9 Variants)
+              Welcome Stage Animation Studio (10 Variants)
             </h3>
             <p className="text-xs text-slate-400">
               Live `/projector` Welcome mode • Active:{' '}
@@ -352,7 +358,7 @@ export const WelcomeThemePanel: React.FC<WelcomeThemePanelProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="font-geo text-xs font-extrabold uppercase">Auto All 9</span>
+                  <span className="font-geo text-xs font-extrabold uppercase">Auto All 10</span>
                   {savedIsAuto && (
                     <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-300">
                       Live
@@ -458,11 +464,11 @@ export const WelcomeThemePanel: React.FC<WelcomeThemePanelProps> = ({
           {/* 2. Compact 3x3 Theme Selector Grid */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              <span>{isAutoMode ? 'Preview Any Variant (9)' : 'Select Active Theme (9)'}</span>
+              <span>{isAutoMode ? 'Preview Any Variant (10)' : 'Select Active Theme (10)'}</span>
               <span className="text-[#0DC0E8]">{previewLabel}</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {WELCOME_STYLES.map((opt) => {
                 const selected = previewStyle === opt.id;
                 const isLive =
@@ -563,8 +569,10 @@ export const WelcomeThemePanel: React.FC<WelcomeThemePanelProps> = ({
           <WelcomeStageView
             eventProfile={livePreviewEventProfile}
             welcomeStyle={previewStyle}
+            players={snapshot.players}
             intensity={intensity}
             speed={speed}
+            soundEnabled={false}
             stageStatus={stage.status}
             rouletteOpen={stage.rouletteOpen}
             teamsCount={teamsCount}

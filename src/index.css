@@ -635,3 +635,319 @@ html.light .welcome-cta-btn * {
     color: #475569 !important;
   }
 }
+
+/* =====================================================================
+   KPFS CRICKET PLAYGROUND WELCOME THEME (Scoped Simulation & Liquid Glass)
+   ===================================================================== */
+.playground-stage-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 22px;
+  box-shadow: 0 20px 56px -16px rgba(15, 23, 42, 0.26);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  user-select: none;
+}
+html.dark .playground-stage-root {
+  border-color: rgba(47, 211, 150, 0.14);
+  box-shadow: 0 24px 70px -18px rgba(0, 0, 0, 0.72);
+}
+
+.playground-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: manipulation;
+}
+
+.playground-glass-pill {
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(203, 213, 225, 0.78);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 10px 28px -10px rgba(15, 23, 42, 0.16);
+}
+html.dark .playground-glass-pill {
+  background: rgba(11, 18, 34, 0.84);
+  border-color: rgba(148, 163, 184, 0.22);
+}
+
+/* Pure Name-Only Hover Pill */
+.playground-player-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -100%);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #0f172a;
+  border: 1.5px solid rgba(245, 184, 46, 0.88);
+  font-family: "Outfit", "Plus Jakarta Sans", sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 22px -4px rgba(15, 23, 42, 0.28), 0 0 0 3px rgba(245, 184, 46, 0.16);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.14s ease, transform 0.16s ease, box-shadow 0.16s ease;
+  z-index: 24;
+  user-select: none;
+}
+html.dark .playground-player-tag {
+  background: rgba(11, 18, 34, 0.92);
+  color: #f8fafc;
+  border-color: rgba(245, 184, 46, 0.9);
+  box-shadow: 0 10px 26px -4px rgba(0, 0, 0, 0.62), 0 0 0 3px rgba(245, 184, 46, 0.18);
+}
+.playground-player-tag.is-visible {
+  opacity: 1;
+  visibility: visible;
+}
+.playground-player-tag.is-pinned {
+  box-shadow: 0 10px 26px -4px rgba(15, 23, 42, 0.34), 0 0 0 4px rgba(245, 184, 46, 0.28);
+}
+
+/* Bottom Camera Dock - Apple iOS Liquid Glass Segmented Capsule */
+.playground-cam-dock {
+  --glare-x: 50%;
+  --glare-y: 12%;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.44) 0%,
+    rgba(255, 255, 255, 0.22) 55%,
+    rgba(255, 255, 255, 0.3) 100%
+  );
+  backdrop-filter: blur(20px) saturate(195%) brightness(1.06);
+  -webkit-backdrop-filter: blur(20px) saturate(195%) brightness(1.06);
+  box-shadow:
+    0 14px 36px -8px rgba(8, 34, 20, 0.28),
+    0 3px 10px -2px rgba(8, 34, 20, 0.14),
+    0 0 0 0.5px rgba(255, 255, 255, 0.46),
+    inset 0 1.3px 0.6px rgba(255, 255, 255, 0.9),
+    inset 1px 0 0.6px rgba(255, 255, 255, 0.42),
+    inset -1px 0 0.6px rgba(255, 255, 255, 0.3),
+    inset 0 -1.2px 1.4px rgba(15, 23, 42, 0.14);
+  transition: box-shadow 0.28s ease, background 0.35s ease;
+}
+html.dark .playground-cam-dock {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(12, 20, 34, 0.38) 54%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+  backdrop-filter: blur(22px) saturate(210%) brightness(1.08);
+  -webkit-backdrop-filter: blur(22px) saturate(210%) brightness(1.08);
+  box-shadow:
+    0 18px 44px -10px rgba(0, 0, 0, 0.58),
+    0 4px 12px -2px rgba(0, 0, 0, 0.32),
+    0 0 0 0.5px rgba(255, 255, 255, 0.22),
+    inset 0 1.2px 0.6px rgba(255, 255, 255, 0.52),
+    inset 1px 0 0.6px rgba(255, 255, 255, 0.22),
+    inset -1px 0 0.6px rgba(255, 255, 255, 0.16),
+    inset 0 -1.2px 1.4px rgba(47, 211, 150, 0.18);
+}
+.playground-cam-dock::before {
+  content: '';
+  position: absolute;
+  inset: 1px 8% auto 8%;
+  height: 46%;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0) 100%);
+  pointer-events: none;
+  z-index: 0;
+}
+html.dark .playground-cam-dock::before {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 100%);
+}
+.playground-cam-dock::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    96px circle at var(--glare-x) var(--glare-y),
+    rgba(255, 255, 255, 0.38) 0%,
+    rgba(255, 255, 255, 0) 68%
+  );
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.28s ease;
+}
+html.dark .playground-cam-dock::after {
+  background: radial-gradient(
+    96px circle at var(--glare-x) var(--glare-y),
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0) 68%
+  );
+}
+.playground-cam-dock.is-hovering::after {
+  opacity: 1;
+}
+
+.playground-cam-thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0.74) 100%);
+  box-shadow:
+    0 5px 14px -3px rgba(10, 34, 20, 0.24),
+    0 1px 3px rgba(10, 34, 20, 0.1),
+    0 0 0 0.5px rgba(255, 255, 255, 0.72),
+    inset 0 1.2px 0.8px rgba(255, 255, 255, 1),
+    inset 0 -1px 1px rgba(15, 23, 42, 0.08);
+  transform-origin: center;
+  transition:
+    transform 0.44s cubic-bezier(0.32, 1.32, 0.46, 1),
+    width 0.4s cubic-bezier(0.28, 1.24, 0.45, 1),
+    scale 0.24s cubic-bezier(0.22, 1.4, 0.36, 1),
+    box-shadow 0.26s ease;
+  will-change: transform, width, scale;
+}
+html.dark .playground-cam-thumb {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.13) 100%);
+  box-shadow:
+    0 6px 16px -3px rgba(0, 0, 0, 0.48),
+    0 1px 3px rgba(0, 0, 0, 0.26),
+    0 0 0 0.5px rgba(255, 255, 255, 0.26),
+    inset 0 1.2px 0.7px rgba(255, 255, 255, 0.62),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.22);
+}
+.playground-cam-thumb.is-gliding {
+  scale: 0.96 1.07;
+  box-shadow:
+    0 8px 20px -4px rgba(10, 34, 20, 0.28),
+    0 0 0 0.5px rgba(255, 255, 255, 0.85),
+    inset 0 1.5px 1px rgba(255, 255, 255, 1),
+    inset 0 -1px 1.2px rgba(15, 23, 42, 0.06);
+}
+html.dark .playground-cam-thumb.is-gliding {
+  scale: 0.96 1.07;
+  box-shadow:
+    0 10px 24px -4px rgba(0, 0, 0, 0.58),
+    0 0 0 0.5px rgba(255, 255, 255, 0.42),
+    inset 0 1.4px 0.9px rgba(255, 255, 255, 0.78),
+    inset 0 -1px 1px rgba(47, 211, 150, 0.16);
+}
+
+.playground-cam-btn {
+  position: relative;
+  z-index: 2;
+  min-width: 72px;
+  padding: 7.5px 18px;
+  border-radius: 9999px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Plus Jakarta Sans", system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  line-height: 1.1;
+  color: rgba(15, 23, 42, 0.84);
+  text-shadow: 0 0.5px 1px rgba(255, 255, 255, 0.35);
+  background: transparent;
+  border: none;
+  outline: none;
+  transition: color 0.24s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), text-shadow 0.24s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+html.dark .playground-cam-btn {
+  color: rgba(241, 245, 249, 0.76);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+}
+.playground-cam-btn:hover:not(.is-active) {
+  color: rgba(15, 23, 42, 0.98);
+}
+html.dark .playground-cam-btn:hover:not(.is-active) {
+  color: rgba(255, 255, 255, 0.94);
+}
+.playground-cam-btn:active {
+  transform: scale(0.94);
+}
+.playground-cam-btn:focus-visible {
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px rgba(15, 23, 42, 0.65);
+}
+.playground-cam-btn.is-active {
+  color: #0b1220;
+  font-weight: 700;
+  text-shadow: none;
+}
+html.dark .playground-cam-btn.is-active {
+  color: #ffffff;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+.playground-outcome-toast {
+  transition: opacity 0.26s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Smooth gradual Cricket Arena -> Cricket Playground reveal */
+.welcome-arena-overlay {
+  transition:
+    opacity 1.15s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 1.15s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 1.15s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform, filter;
+}
+.welcome-arena-overlay.is-exiting {
+  opacity: 0;
+  transform: scale(1.032);
+  filter: blur(10px);
+  pointer-events: none;
+}
+.welcome-playground-underlay {
+  transition:
+    opacity 1.05s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 1.15s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+.welcome-playground-underlay.is-staging {
+  opacity: 0.96;
+  transform: scale(1.022);
+}
+.welcome-playground-underlay.is-live {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@media (max-width: 640px) {
+  .playground-stage-root {
+    border-radius: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .playground-cam-thumb,
+  .playground-cam-btn,
+  .welcome-arena-overlay,
+  .welcome-playground-underlay {
+    transition: none !important;
+  }
+  .playground-cam-thumb.is-gliding {
+    scale: 1 1;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .playground-cam-dock {
+    background: rgba(248, 250, 252, 0.94);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  html.dark .playground-cam-dock {
+    background: rgba(15, 23, 42, 0.94);
+  }
+}
