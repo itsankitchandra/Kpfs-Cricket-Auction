@@ -12,7 +12,6 @@ import {
   Play,
   Radio,
   RotateCcw,
-  Send,
   Sparkles,
   Undo2,
   UserCheck,
@@ -49,11 +48,6 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
   const { showToast } = useToast();
   const { settings, stage, players, profiles, bids } = snapshot;
 
-  const availablePlayers = useMemo(
-    () => players.filter((p) => p.status === 'available'),
-    [players]
-  );
-
   const eligiblePoolCount = useMemo(
     () => players.filter((p) => p.status === 'available' || p.status === 'unsold').length,
     [players]
@@ -61,24 +55,11 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
 
   const bidders = useMemo(() => profiles.filter((p) => p.role === 'user'), [profiles]);
 
-  const [selectedPlayerId, setSelectedPlayerId] = useState<string>('');
   const [busy, setBusy] = useState(false);
 
   const prevStatusRef = useRef(stage.status);
   const prevBidRef = useRef(stage.currentBid);
   const prevPlayerAudioRef = useRef<string | null>(stage.activePlayerId);
-
-  useEffect(() => {
-    if (!selectedPlayerId && availablePlayers.length > 0) {
-      setSelectedPlayerId(availablePlayers[0].id);
-    } else if (
-      selectedPlayerId &&
-      !availablePlayers.some((p) => p.id === selectedPlayerId) &&
-      availablePlayers.length > 0
-    ) {
-      setSelectedPlayerId(availablePlayers[0].id);
-    }
-  }, [availablePlayers, selectedPlayerId]);
 
   const activePlayer = useMemo(
     () => players.find((p) => p.id === stage.activePlayerId) ?? null,
@@ -150,39 +131,15 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
       <div className="grid gap-5 lg:grid-cols-12 items-stretch">
         {/* LEFT: Stage Command Center */}
       <div className="lg:col-span-8 flex flex-col gap-4">
-        {/* Stage Lot Bar (Roulette handled by Divya; manual override kept minimal) */}
-        <div className="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 flex-1 min-w-[230px]">
-            <select
-              value={selectedPlayerId}
-              onChange={(e) => setSelectedPlayerId(e.target.value)}
-              className="flex-1 min-w-0 rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm font-semibold text-white focus:border-[#0DC0E8] focus:outline-none"
-            >
-              {availablePlayers.length === 0 ? (
-                <option value="">No available players remaining</option>
-              ) : (
-                availablePlayers.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.role} • {p.tier} • {formatCurrency(p.basePrice, settings.currencyLabel)})
-                  </option>
-                ))
-              )}
-            </select>
-
-            <button
-              type="button"
-              disabled={!selectedPlayerId || busy}
-              onClick={() =>
-                void runAction(
-                  () => auctionBackend.pushPlayerLive(selectedPlayerId, true),
-                  'Player opened live for bidding.'
-                )
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl kpfs-gradient px-4 py-2 text-xs font-extrabold uppercase text-white shadow-glowKpfs hover:brightness-110 disabled:opacity-40 shrink-0"
-            >
-              <Send className="h-3.5 w-3.5" />
-              Push Live
-            </button>
+        {/* Stage Roulette Cue Bar (All player selection happens strictly via Roulette Spin) */}
+        <div className="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-extrabold uppercase tracking-wider text-white">
+              Roulette Auction Flow • {eligiblePoolCount} Player(s) Remaining
+            </div>
+            <div className="text-[11px] text-slate-400">
+              Click Spin to cue Divya Shinde&apos;s Roulette Wheel on stage.
+            </div>
           </div>
 
           <button
@@ -195,9 +152,9 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
               )
             }
             data-keep-dark="true"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/60 bg-gradient-to-r from-red-600 via-zinc-900 to-red-600 px-5 py-2 text-xs font-extrabold uppercase tracking-wider text-white shadow-md hover:brightness-110 disabled:opacity-45"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/60 bg-gradient-to-r from-red-600 via-zinc-900 to-red-600 px-6 py-2.5 text-xs font-extrabold uppercase tracking-wider text-white shadow-md hover:brightness-110 disabled:opacity-45"
           >
-            <Dices className="h-3.5 w-3.5 text-amber-300" />
+            <Dices className="h-4 w-4 text-amber-300" />
             Spin
           </button>
         </div>

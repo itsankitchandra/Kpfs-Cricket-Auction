@@ -862,9 +862,13 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                   <div className="rounded-xl bg-white/[0.04] p-2.5">
-                    <div className="text-[10px] uppercase text-slate-400">Squad Size</div>
-                    <div className="font-display text-lg font-extrabold text-white">
-                      {squadCount} / {settings.maxSquadSize}
+                    <div className="text-[10px] uppercase text-slate-400">Boys / Girls</div>
+                    <div className="font-display text-sm font-extrabold text-white tabular-nums-strict mt-0.5 leading-tight">
+                      B: {catSummary.boughtCount.Boys}/{catSummary.categories.Boys.slots} (
+                      {Math.max(0, catSummary.categories.Boys.slots - catSummary.boughtCount.Boys)} left)
+                      <br />
+                      G: {catSummary.boughtCount.Girls}/{catSummary.categories.Girls.slots} (
+                      {Math.max(0, catSummary.categories.Girls.slots - catSummary.boughtCount.Girls)} left)
                     </div>
                   </div>
                   <div className="rounded-xl bg-white/[0.04] p-2.5">
@@ -887,8 +891,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                       {formatCurrency(reserveBalance, settings.currencyLabel)}
                     </div>
                     <div className="text-[10px] text-slate-400 tabular-nums-strict">
-                      B {catSummary.boughtCount.Boys}/{catSummary.categories.Boys.slots} • G{' '}
-                      {catSummary.boughtCount.Girls}/{catSummary.categories.Girls.slots} • {balancePlayers} left
+                      Squad {squadCount}/{catSummary.squadSize} • {balancePlayers} left
                     </div>
                   </div>
                 </div>

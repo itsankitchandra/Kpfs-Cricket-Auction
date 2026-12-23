@@ -26,7 +26,6 @@ import {
 interface AdminPlayersTabProps {
   snapshot: AdminSnapshot;
   onRefresh: () => Promise<void>;
-  onSwitchToStage: () => void;
 }
 
 const ROLES: PlayerRole[] = ['Batter', 'Bowler', 'All-Rounder', 'Wicketkeeper'];
@@ -34,7 +33,6 @@ const ROLES: PlayerRole[] = ['Batter', 'Bowler', 'All-Rounder', 'Wicketkeeper'];
 export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   snapshot,
   onRefresh,
-  onSwitchToStage,
 }) => {
   const { showToast } = useToast();
   const { players, profiles, settings, registrations } = snapshot;
@@ -1021,21 +1019,6 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                     </td>
                     <td className="py-2.5 px-4 text-right">
                       <div className="inline-flex items-center gap-1.5">
-                        {p.status !== 'sold' && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await auctionBackend.pushPlayerLive(p.id);
-                              await onRefresh();
-                              showToast(`${p.name} pushed live!`, 'success');
-                              onSwitchToStage();
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#0DC0E8]/40 bg-[#0DC0E8]/15 px-2.5 py-1 text-[11px] font-bold text-[#0DC0E8] hover:bg-[#0DC0E8]/25"
-                          >
-                            <Send className="h-3 w-3" />
-                            Push
-                          </button>
-                        )}
                         <button
                           type="button"
                           onClick={() => openEdit(p)}

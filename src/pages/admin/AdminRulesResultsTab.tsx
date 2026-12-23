@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Crown,
   Download,
@@ -41,11 +41,18 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
 
   const [form, setForm] = useState<AuctionSettings>(settings);
   const [syncBudgetToCaptains, setSyncBudgetToCaptains] = useState<boolean>(true);
+  const [syncPoolBasePrices, setSyncPoolBasePrices] = useState<boolean>(true);
   const [savingRules, setSavingRules] = useState(false);
+  const [isDirty, setIsDirty] = useState(false);
+  const lastSyncedSigRef = useRef<string>(JSON.stringify(settings));
 
   useEffect(() => {
-    setForm(settings);
-  }, [settings]);
+    const incomingSig = JSON.stringify(settings);
+    if (!isDirty && incomingSig !== lastSyncedSigRef.current) {
+      lastSyncedSigRef.current = incomingSig;
+      setForm(settings);
+    }
+  }, [settings, isDirty]);
 
   const activeCategoryRules = useMemo(
     () => createBudgetConfig(form.categoryRules ?? DEFAULT_BUDGET_CONFIG),
@@ -58,6 +65,7 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
     val: number
   ) => {
     const clean = Math.max(0, Math.floor(Number.isFinite(val) ? val : 0));
+    setIsDirty(true);
     setForm((prev) => {
       const cur = createBudgetConfig(prev.categoryRules ?? DEFAULT_BUDGET_CONFIG);
       const nextCats = {
@@ -80,6 +88,7 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
 
   const updateTeamBudgetRule = (val: number) => {
     const clean = Math.max(0, Number.isFinite(val) ? val : 0);
+    setIsDirty(true);
     setForm((prev) => {
       const cur = createBudgetConfig(prev.categoryRules ?? DEFAULT_BUDGET_CONFIG);
       return {
@@ -113,26 +122,31 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
         });
 
       const normalizedRules = createBudgetConfig(activeCategoryRules);
+      const nextSettings: AuctionSettings = {
+        ...form,
+        currencyLabel: '₹',
+        auctionName: form.auctionName.trim() || 'KPFS PREMIERE LEAGUE 2027',
+        defaultBasePrice: normalizedRules.categories.Boys.basePrice,
+        minSquadSize: Math.max(1, Number(form.minSquadSize) || 5),
+        maxSquadSize: normalizedRules.squadSize,
+        categoryRules: normalizedRules,
+        slabs:
+          cleanedSlabs.length > 0
+            ? cleanedSlabs
+            : [{ id: generateId('slab'), upTo: null, increment: 100 }],
+      };
+
       await auctionBackend.updateSettings(
-        {
-          ...form,
-          auctionName: form.auctionName.trim() || 'KPFS PREMIERE LEAGUE 2027',
-          defaultBasePrice: normalizedRules.categories.Boys.basePrice,
-          minSquadSize: Math.max(1, Number(form.minSquadSize) || 5),
-          maxSquadSize: normalizedRules.squadSize,
-          categoryRules: normalizedRules,
-          slabs:
-            cleanedSlabs.length > 0
-              ? cleanedSlabs
-              : [{ id: generateId('slab'), upTo: null, increment: 100 }],
-        },
-        syncBudgetToCaptains
+        nextSettings,
+        syncBudgetToCaptains,
+        syncPoolBasePrices
       );
+      lastSyncedSigRef.current = JSON.stringify(nextSettings);
+      setIsDirty(false);
+      setForm(nextSettings);
       await onRefresh();
       showToast(
-        syncBudgetToCaptains
-          ? 'Live auction rules & Captain budgets saved and synced to all portals!'
-          : 'Live auction category rules saved and broadcast to all portals!',
+        'Rules saved (Rupees ₹, Category Base Prices & Dynamic Slabs) and synced across all portals!',
         'success'
       );
     } catch (err) {
@@ -155,7 +169,20 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
               Changes sync live across all Admin and Bidder screens.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isDirty && (
+              <button
+                type="button"
+                onClick={() => {
+                  setForm(settings);
+                  lastSyncedSigRef.current = JSON.stringify(settings);
+                  setIsDirty(false);
+                }}
+                className="h-10 inline-flex items-center gap-1.5 rounded-xl border border-[#0DC0E8]/40 bg-[#0DC0E8]/10 px-3 text-xs font-bold text-[#0DC0E8] hover:bg-[#0DC0E8]/20"
+              >
+                Discard Unsaved Changes
+              </button>
+            )}
             <button
               type="button"
               onClick={async () => {
@@ -186,43 +213,12 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
             </label>
             <input
               value={form.auctionName}
-              onChange={(e) => setForm({ ...form, auctionName: e.target.value })}
+              onChange={(e) => {
+                setIsDirty(true);
+                setForm({ ...form, auctionName: e.target.value });
+              }}
               className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-              Currency Symbol
-            </label>
-            <select
-              value={form.currencyLabel}
-              onChange={(e) => setForm({ ...form, currencyLabel: e.target.value })}
-              className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-            >
-              <option value="₹">₹ (INR)</option>
-              <option value="PTS">PTS (Points)</option>
-              <option value="$">$ (USD)</option>
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-              Default Base Price
-            </label>
-            <input
-              type="number"
-              min={10}
-              value={form.defaultBasePrice}
-              onChange={(e) => setForm({ ...form, defaultBasePrice: Number(e.target.value) })}
-              className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-              Bidding Mode
-            </label>
-            <div className="flex h-[38px] items-center rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 text-xs font-bold text-emerald-300">
-              Untimed • Operator Hammer + Casino Roulette
-            </div>
           </div>
           <div>
             <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
@@ -232,8 +228,11 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
               type="number"
               min={1}
               max={25}
-              value={form.minSquadSize}
-              onChange={(e) => setForm({ ...form, minSquadSize: Number(e.target.value) })}
+              value={form.minSquadSize || ''}
+              onChange={(e) => {
+                setIsDirty(true);
+                setForm({ ...form, minSquadSize: Number(e.target.value) });
+              }}
               className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
             />
           </div>
@@ -263,14 +262,15 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
             </div>
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                setIsDirty(true);
                 setForm((prev) => ({
                   ...prev,
                   maxSquadSize: DEFAULT_BUDGET_CONFIG.squadSize,
                   defaultBasePrice: DEFAULT_BUDGET_CONFIG.categories.Boys.basePrice,
                   categoryRules: DEFAULT_BUDGET_CONFIG,
-                }))
-              }
+                }));
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:bg-white/10"
             >
               <RotateCcw className="h-3 w-3" />
@@ -346,15 +346,26 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
             </div>
           </div>
 
-          <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={syncBudgetToCaptains}
-              onChange={(e) => setSyncBudgetToCaptains(e.target.checked)}
-              className="h-4 w-4 rounded border-white/25 bg-slate-900 accent-[#0DC0E8]"
-            />
-            Sync <strong className="text-white">{formatCurrency(activeCategoryRules.teamBudget, form.currencyLabel)}</strong> Team Budget across all Captains on Save (keeps existing purchases deducted)
-          </label>
+          <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3">
+            <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={syncBudgetToCaptains}
+                onChange={(e) => setSyncBudgetToCaptains(e.target.checked)}
+                className="h-4 w-4 rounded border-white/25 bg-slate-900 accent-[#0DC0E8]"
+              />
+              Sync <strong className="text-white">{formatCurrency(activeCategoryRules.teamBudget, '₹')}</strong> Team Budget across all Captains on Save
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={syncPoolBasePrices}
+                onChange={(e) => setSyncPoolBasePrices(e.target.checked)}
+                className="h-4 w-4 rounded border-white/25 bg-slate-900 accent-[#0DC0E8]"
+              />
+              Update Base Price on Available &amp; Unsold Pool Players (Boys {formatCurrency(activeCategoryRules.categories.Boys.basePrice, '₹')} / Girls {formatCurrency(activeCategoryRules.categories.Girls.basePrice, '₹')})
+            </label>
+          </div>
         </div>
 
         {/* Dynamic Slabs */}
@@ -365,12 +376,13 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
             </h3>
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                setIsDirty(true);
                 setForm((prev) => ({
                   ...prev,
                   slabs: [...prev.slabs, { id: generateId('slab'), upTo: 25000, increment: 1000 }],
-                }))
-              }
+                }));
+              }}
               className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-bold text-slate-200"
             >
               <Plus className="h-3.5 w-3.5 text-[#0DC0E8]" /> Add Slab
@@ -392,28 +404,32 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
                   ) : (
                     <input
                       type="number"
-                      value={slab.upTo}
-                      onChange={(e) =>
+                      min={1}
+                      value={slab.upTo || ''}
+                      onChange={(e) => {
+                        setIsDirty(true);
+                        const val = e.target.value === '' ? 0 : Math.max(0, Number(e.target.value));
                         setForm((prev) => ({
                           ...prev,
                           slabs: prev.slabs.map((s) =>
-                            s.id === slab.id ? { ...s, upTo: Number(e.target.value) } : s
+                            s.id === slab.id ? { ...s, upTo: val } : s
                           ),
-                        }))
-                      }
+                        }));
+                      }}
                       className="w-24 rounded border border-white/15 bg-slate-900 px-2 py-1 font-bold text-white"
                     />
                   )}
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      setIsDirty(true);
                       setForm((prev) => ({
                         ...prev,
                         slabs: prev.slabs.map((s) =>
                           s.id === slab.id ? { ...s, upTo: s.upTo === null ? 10000 : null } : s
                         ),
-                      }))
-                    }
+                      }));
+                    }}
                     className="text-[10px] text-[#0DC0E8] hover:underline"
                   >
                     {slab.upTo === null ? 'Cap' : 'Unbounded'}
@@ -424,26 +440,31 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
                   <span className="text-slate-400">+</span>
                   <input
                     type="number"
-                    value={slab.increment}
-                    onChange={(e) =>
+                    min={1}
+                    value={slab.increment || ''}
+                    onChange={(e) => {
+                      setIsDirty(true);
+                      const val = e.target.value === '' ? 0 : Math.max(0, Number(e.target.value));
                       setForm((prev) => ({
                         ...prev,
                         slabs: prev.slabs.map((s) =>
-                          s.id === slab.id ? { ...s, increment: Number(e.target.value) } : s
+                          s.id === slab.id ? { ...s, increment: val } : s
                         ),
-                      }))
-                    }
+                      }));
+                    }}
                     className="w-20 rounded border border-white/15 bg-slate-900 px-2 py-1 font-bold text-emerald-300"
                   />
                   <button
                     type="button"
-                    onClick={() =>
-                      form.slabs.length > 1 &&
-                      setForm((prev) => ({
-                        ...prev,
-                        slabs: prev.slabs.filter((s) => s.id !== slab.id),
-                      }))
-                    }
+                    onClick={() => {
+                      if (form.slabs.length > 1) {
+                        setIsDirty(true);
+                        setForm((prev) => ({
+                          ...prev,
+                          slabs: prev.slabs.filter((s) => s.id !== slab.id),
+                        }));
+                      }
+                    }}
                     className="text-rose-300 hover:text-rose-200"
                   >
                     <Trash2 className="h-3.5 w-3.5" />

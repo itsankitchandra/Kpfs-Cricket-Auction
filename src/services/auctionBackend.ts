@@ -108,7 +108,6 @@ export interface AuctionBackendAdapter {
   // Admin APIs
   fetchAdminSnapshot(): Promise<AdminSnapshot>;
   subscribeAdmin(onUpdate: () => void): () => void;
-  pushPlayerLive(playerId: string, startLive?: boolean): Promise<void>;
   startBidding(): Promise<void>;
   pauseBidding(): Promise<void>;
   resumeBidding(): Promise<void>;
@@ -144,7 +143,11 @@ export interface AuctionBackendAdapter {
     updates: { playerName: string; category: PlayerCategory; price: number }
   ): Promise<void>;
   applyTeamBudget(teamBudget: number): Promise<void>;
-  updateSettings(settings: AuctionSettings, applyBudgetToTeams?: boolean): Promise<void>;
+  updateSettings(
+    settings: AuctionSettings,
+    applyBudgetToTeams?: boolean,
+    syncPoolBasePrices?: boolean
+  ): Promise<void>;
   resetStageAndBids(): Promise<void>;
 
   // Public Broadcast (OBS Overlay / Projector) & Self-Registration

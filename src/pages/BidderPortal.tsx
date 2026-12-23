@@ -429,6 +429,81 @@ export const BidderPortal: React.FC = () => {
       </header>
 
       <main className="w-full flex-1 px-4 sm:px-6 lg:px-8 py-5 flex flex-col gap-5">
+        {/* Captain Profile Live Quota & Boys/Girls Stats Bar */}
+        {(() => {
+          const boysTarget = myBudgetSummary.categories.Boys.slots;
+          const girlsTarget = myBudgetSummary.categories.Girls.slots;
+          const boysLeft = Math.max(0, boysTarget - boysCount);
+          const girlsLeft = Math.max(0, girlsTarget - girlsCount);
+          return (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="glass-card rounded-2xl p-3.5 border border-[#0DC0E8]/25">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Boys Bought
+                </div>
+                <div className="mt-0.5 flex items-baseline justify-between">
+                  <span className="font-display text-2xl font-extrabold text-[#0DC0E8] tabular-nums-strict">
+                    {boysCount}
+                  </span>
+                  <span className="text-xs font-bold text-slate-400 tabular-nums-strict">
+                    {boysCount} / {boysTarget}
+                  </span>
+                </div>
+              </div>
+
+              <div className="glass-card rounded-2xl p-3.5 border border-[#0DC0E8]/20">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Boys Left to Buy
+                </div>
+                <div className="mt-0.5 flex items-baseline justify-between">
+                  <span
+                    className={`font-display text-2xl font-extrabold tabular-nums-strict ${
+                      boysLeft === 0 ? 'text-emerald-400' : 'text-white'
+                    }`}
+                  >
+                    {boysLeft}
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-400">
+                    {boysLeft === 0 ? 'Full' : 'Slots open'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="glass-card rounded-2xl p-3.5 border border-fuchsia-400/25">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Girls Bought
+                </div>
+                <div className="mt-0.5 flex items-baseline justify-between">
+                  <span className="font-display text-2xl font-extrabold text-fuchsia-300 tabular-nums-strict">
+                    {girlsCount}
+                  </span>
+                  <span className="text-xs font-bold text-slate-400 tabular-nums-strict">
+                    {girlsCount} / {girlsTarget}
+                  </span>
+                </div>
+              </div>
+
+              <div className="glass-card rounded-2xl p-3.5 border border-fuchsia-400/20">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Girls Left to Buy
+                </div>
+                <div className="mt-0.5 flex items-baseline justify-between">
+                  <span
+                    className={`font-display text-2xl font-extrabold tabular-nums-strict ${
+                      girlsLeft === 0 ? 'text-emerald-400' : 'text-white'
+                    }`}
+                  >
+                    {girlsLeft}
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-400">
+                    {girlsLeft === 0 ? 'Full' : 'Slots open'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {!profile.approved && (
           <div className="flex items-center gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/15 p-4 text-sm text-amber-200">
             <ShieldAlert className="h-5 w-5 shrink-0 text-amber-400" />
@@ -546,8 +621,8 @@ export const BidderPortal: React.FC = () => {
                   <h2 className="font-geo text-lg font-extrabold uppercase text-white">
                     My Acquired Squad ({myWonPlayers.length})
                   </h2>
-                  <span className="font-mono text-xs font-bold text-emerald-300">
-                    Purse Left: {formatCurrency(myStatus.remainingPurse, settings.currencyLabel)}
+                  <span className="font-mono text-xs font-bold text-emerald-300 tabular-nums-strict">
+                    Boys: {boysCount} Bought / {Math.max(0, myBudgetSummary.categories.Boys.slots - boysCount)} Left • Girls: {girlsCount} Bought / {Math.max(0, myBudgetSummary.categories.Girls.slots - girlsCount)} Left • Purse Left: {formatCurrency(myStatus.remainingPurse, settings.currencyLabel)}
                   </span>
                 </div>
                 {myWonPlayers.length === 0 ? (

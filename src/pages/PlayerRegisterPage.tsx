@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Copy, Mail, Phone, Share2, Upload, UserPlus } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Copy, Crop, Mail, Phone, Share2, Trash2, Upload, UserPlus } from 'lucide-react';
 import { auctionBackend } from '../services/backend';
 import { useToast } from '../context/ToastContext';
 import { PlayerCategory, PlayerRole } from '../types/auction';
 import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
-import { compressImageFile } from '../utils/formatters';
+import { ImageCropModal } from '../components/ImageCropModal';
 
 const ROLES: PlayerRole[] = ['Batter', 'Bowler', 'All-Rounder', 'Wicketkeeper'];
 
@@ -28,19 +28,26 @@ export const PlayerRegisterPage: React.FC = () => {
   const [role, setRole] = useState<PlayerRole>('Batter');
   const [category, setCategory] = useState<PlayerCategory>('Boys');
   const [photoUrl, setPhotoUrl] = useState('');
+  const [rawPhotoSrc, setRawPhotoSrc] = useState<string | null>(null);
+  const [cropModalOpen, setCropModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submittedName, setSubmittedName] = useState<string | null>(null);
 
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    try {
-      const compressed = await compressImageFile(file, 320, 0.8);
-      setPhotoUrl(compressed);
-      showToast('Photo uploaded!', 'success');
-    } catch {
-      showToast('Failed to read image.', 'error');
-    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setRawPhotoSrc(reader.result);
+        setCropModalOpen(true);
+      }
+    };
+    reader.onerror = () => {
+      showToast('Failed to read image file.', 'error');
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleCopyPortalLink = async () => {
@@ -81,6 +88,8 @@ export const PlayerRegisterPage: React.FC = () => {
       setName('');
       setEmail('');
       setPhone('');
+      setPhotoUrl('');
+      setRawPhotoSrc(null);
       showToast('Registration submitted for Admin approval!', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Registration failed.', 'error');
@@ -244,23 +253,67 @@ export const PlayerRegisterPage: React.FC = () => {
                     <option value="Girls">Girls</option>
                   </select>
                 </div>
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-2 space-y-3">
                   <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Profile Photo URL or Upload
+                    Profile Photo URL or Upload &amp; Crop
                   </label>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <input
                       value={photoUrl}
                       onChange={(e) => setPhotoUrl(e.target.value)}
-                      placeholder="https://..."
-                      className="flex-1 rounded-xl border border-white/15 bg-slate-900 px-3.5 py-2.5 text-sm text-white"
+                      placeholder="https://... or upload picture to crop & align"
+                      className="flex-1 min-w-[200px] rounded-xl border border-white/15 bg-slate-900 px-3.5 py-2.5 text-sm text-white"
                     />
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-bold text-slate-200 hover:bg-white/10">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#0DC0E8]/45 bg-[#0DC0E8]/15 px-4 py-2.5 text-xs font-extrabold uppercase text-[#0DC0E8] hover:bg-[#0DC0E8]/25">
                       <Upload className="h-4 w-4" />
-                      Upload
+                      Upload &amp; Crop
                       <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
                     </label>
                   </div>
+
+                  {photoUrl && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={photoUrl}
+                          alt="Cropped player preview"
+                          className="h-16 w-16 rounded-2xl border-2 border-[#0DC0E8]/60 object-cover bg-slate-900 shadow-lg"
+                        />
+                        <div>
+                          <div className="text-xs font-extrabold uppercase text-emerald-300">
+                            Photo Aligned &amp; Ready
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            Verify framing or adjust crop before submitting.
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRawPhotoSrc(rawPhotoSrc || photoUrl);
+                            setCropModalOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#0DC0E8]/40 bg-[#0DC0E8]/15 px-3 py-1.5 text-xs font-bold text-[#0DC0E8] hover:bg-[#0DC0E8]/25"
+                        >
+                          <Crop className="h-3.5 w-3.5" />
+                          Adjust Crop
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPhotoUrl('');
+                            setRawPhotoSrc(null);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-500/25"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -275,6 +328,17 @@ export const PlayerRegisterPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      <ImageCropModal
+        open={cropModalOpen}
+        imageSrc={rawPhotoSrc}
+        onCancel={() => setCropModalOpen(false)}
+        onConfirm={(croppedDataUrl) => {
+          setPhotoUrl(croppedDataUrl);
+          setCropModalOpen(false);
+          showToast('Profile photo cropped & set!', 'success');
+        }}
+      />
     </div>
   );
 };

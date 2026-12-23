@@ -95,7 +95,7 @@ function mapSettings(row: Record<string, unknown> | null): AuctionSettings {
 
   return {
     auctionName: String(row.auction_name ?? DEFAULT_SETTINGS.auctionName),
-    currencyLabel: String(row.currency_label ?? '₹'),
+    currencyLabel: '₹',
     timerDuration: Number(row.timer_duration ?? 30),
     autoResetLast5s: Boolean(row.auto_reset_last_5s ?? true),
     autoResetSeconds: Number(row.auto_reset_seconds ?? 10),
@@ -395,14 +395,6 @@ class SupabaseBackend implements AuctionBackendAdapter {
     return () => {
       void client.removeChannel(channel);
     };
-  }
-
-  async pushPlayerLive(playerId: string, startLive = false): Promise<void> {
-    const { error } = await this.requireClient().rpc('admin_push_player', {
-      p_player_id: playerId,
-      p_start_live: startLive,
-    });
-    if (error) throw new Error(error.message);
   }
 
   async startBidding(): Promise<void> {
@@ -833,7 +825,11 @@ class SupabaseBackend implements AuctionBackendAdapter {
     }
   }
 
-  async updateSettings(settings: AuctionSettings, applyBudgetToTeams = false): Promise<void> {
+  async updateSettings(
+    settings: AuctionSettings,
+    applyBudgetToTeams = false,
+    syncPoolBasePrices = false
+  ): Promise<void> {
     const rules = createBudgetConfig(settings.categoryRules ?? DEFAULT_BUDGET_CONFIG);
     const visibleSponsors = (settings.sponsors ?? []).filter(
       (s) => s.id !== '__kpfs_category_rules__'
@@ -845,11 +841,11 @@ class SupabaseBackend implements AuctionBackendAdapter {
 
     const baseUpdate: Record<string, unknown> = {
       auction_name: settings.auctionName,
-      currency_label: settings.currencyLabel,
+      currency_label: '₹',
       timer_duration: settings.timerDuration,
       auto_reset_last_5s: settings.autoResetLast5s,
       auto_reset_seconds: settings.autoResetSeconds,
-      default_base_price: settings.defaultBasePrice,
+      default_base_price: rules.categories.Boys.basePrice,
       min_squad_size: settings.minSquadSize,
       max_squad_size: rules.squadSize,
       auction_theme: settings.auctionTheme,
@@ -880,6 +876,21 @@ class SupabaseBackend implements AuctionBackendAdapter {
 
     if (applyBudgetToTeams) {
       await this.applyTeamBudget(rules.teamBudget);
+    }
+
+    if (syncPoolBasePrices) {
+      await Promise.all([
+        client
+          .from('players')
+          .update({ base_price: rules.categories.Boys.basePrice })
+          .in('status', ['available', 'unsold'])
+          .neq('category', 'Girls'),
+        client
+          .from('players')
+          .update({ base_price: rules.categories.Girls.basePrice })
+          .in('status', ['available', 'unsold'])
+          .eq('category', 'Girls'),
+      ]);
     }
   }
 

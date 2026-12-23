@@ -229,7 +229,6 @@ export const AdminPortal: React.FC = () => {
           <AdminPlayersTab
             snapshot={snapshot}
             onRefresh={refresh}
-            onSwitchToStage={() => setActiveTab('stage')}
           />
         )}
         {activeTab === 'bidders' && (

@@ -114,12 +114,10 @@ export const AuctionDashboardsView: React.FC<AuctionDashboardsViewProps> = ({
     [teams, q, soldPlayers]
   );
 
-  const totalSpent = soldPlayers.reduce((sum, p) => sum + (p.soldPrice ?? 0), 0);
-
   return (
     <div className="space-y-5">
       {/* KPI Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="glass-card rounded-2xl p-4">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
             Total Pool
@@ -150,14 +148,6 @@ export const AuctionDashboardsView: React.FC<AuctionDashboardsViewProps> = ({
           </div>
           <div className="mt-1 font-display text-3xl font-extrabold text-white tabular-nums-strict">
             {availablePlayers.length}
-          </div>
-        </div>
-        <div className="col-span-2 sm:col-span-1 glass-card rounded-2xl p-4 border-amber-500/25">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-            Total Auction Spend
-          </div>
-          <div className="mt-1 font-display text-2xl sm:text-3xl font-extrabold text-amber-300 tabular-nums-strict">
-            {formatCurrency(totalSpent, currency)}
           </div>
         </div>
       </div>
