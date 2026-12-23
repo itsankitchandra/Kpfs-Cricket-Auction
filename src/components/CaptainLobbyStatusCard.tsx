@@ -63,13 +63,6 @@ export const CaptainLobbyStatusCard: React.FC<CaptainLobbyStatusCardProps> = ({
                     : `Waiting (${activeList.length}/${total} Online)`}
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              {total === 0
-                ? 'Invite Captains via Excel in Teams & Purses before starting the Roulette.'
-                : allReady
-                  ? 'Every invited Captain is active on the portal. Roulette & live bidding unlocked!'
-                  : `Auction stays locked until all ${total} invited Captains join (${pendingList.length} yet to come).`}
-            </p>
           </div>
         </div>
 

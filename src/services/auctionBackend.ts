@@ -1,6 +1,8 @@
 import {
   AdminSnapshot,
+  AuctionAdminState,
   AuctionSettings,
+  BidRecord,
   InvitedPlayerResult,
   InvitePreview,
   LobbyReadiness,
@@ -92,6 +94,24 @@ export interface CreateBidderInput {
   approved: boolean;
 }
 
+export interface UpdateCaptainInput {
+  userId: string;
+  displayName: string;
+  email: string;
+  username?: string;
+  password?: string;
+  teamName: string;
+  teamCode?: string;
+  teamColor?: string;
+  totalPurse: number;
+  approved: boolean;
+}
+
+export interface AdminRealtimeHandlers {
+  onBidInsert?: (bid: BidRecord) => void;
+  onStageChange?: (stage: AuctionAdminState) => void;
+}
+
 export interface AuctionBackendAdapter {
   readonly mode: 'supabase';
   getSessionProfile(): Promise<Profile | null>;
@@ -107,7 +127,8 @@ export interface AuctionBackendAdapter {
 
   // Admin APIs
   fetchAdminSnapshot(): Promise<AdminSnapshot>;
-  subscribeAdmin(onUpdate: () => void): () => void;
+  fetchAdminLiveFeed(): Promise<{ stage: AuctionAdminState; bids: BidRecord[] }>;
+  subscribeAdmin(onUpdate: () => void, handlers?: AdminRealtimeHandlers): () => void;
   startBidding(): Promise<void>;
   pauseBidding(): Promise<void>;
   resumeBidding(): Promise<void>;
@@ -128,6 +149,7 @@ export interface AuctionBackendAdapter {
   rejectPlayerRegistration(regId: string): Promise<void>;
   deletePlayerRegistrations(regIds: string[]): Promise<void>;
   deleteCaptain(userId: string): Promise<void>;
+  updateCaptain(input: UpdateCaptainInput): Promise<Profile>;
   updateBidderProfile(userId: string, updates: Partial<Profile>): Promise<void>;
   applyBoosterPenalty(userId: string, delta: number): Promise<void>;
   revertSoldPlayer(playerId: string): Promise<void>;

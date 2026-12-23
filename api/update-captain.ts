@@ -1,0 +1,243 @@
+import { createClient } from '@supabase/supabase-js';
+
+interface UpdateCaptainRequestBody {
+  userId?: string;
+  displayName?: string;
+  email?: string;
+  username?: string;
+  password?: string;
+  teamName?: string;
+  teamCode?: string;
+  teamColor?: string;
+  totalPurse?: number;
+  approved?: boolean;
+}
+
+function makeTeamCode(name: string): string {
+  const cleaned = name.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  return cleaned.slice(0, 4) || 'CAPT';
+}
+
+export default async function handler(req: any, res: any) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    return res.status(500).json({ error: 'Server missing SUPABASE_SERVICE_ROLE_KEY configuration.' });
+  }
+
+  const authHeader = req.headers?.authorization || '';
+  const jwt = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!jwt) {
+    return res.status(401).json({ error: 'Missing Authorization Bearer token.' });
+  }
+
+  const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  // 1. Verify caller is an authenticated Admin
+  const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(jwt);
+  if (userErr || !userData.user) {
+    return res.status(401).json({ error: userErr?.message || 'Invalid session token.' });
+  }
+
+  const { data: callerProfile, error: callerErr } = await supabaseAdmin
+    .from('profiles')
+    .select('role')
+    .eq('id', userData.user.id)
+    .single();
+
+  if (callerErr || !callerProfile || callerProfile.role !== 'admin') {
+    return res.status(403).json({ error: 'Only Admins can update Captain accounts.' });
+  }
+
+  let body: UpdateCaptainRequestBody;
+  try {
+    body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as UpdateCaptainRequestBody;
+  } catch {
+    return res.status(400).json({ error: 'Invalid request body.' });
+  }
+
+  const userId = String(body?.userId || '').trim();
+  if (!userId) {
+    return res.status(400).json({ error: 'Missing Captain userId.' });
+  }
+
+  // 2. Load existing Captain profile and verify role === 'user'
+  const { data: target, error: targetErr } = await supabaseAdmin
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (targetErr) {
+    return res.status(400).json({ error: targetErr.message });
+  }
+  if (!target) {
+    return res.status(404).json({ error: 'Captain account not found.' });
+  }
+  if (target.role !== 'user') {
+    return res.status(400).json({ error: 'Only Captain accounts can be edited here.' });
+  }
+
+  // 3. Validate & normalize input fields
+  const displayName = String(body.displayName ?? target.display_name ?? '').trim();
+  const teamName = String(body.teamName ?? target.team_name ?? '').trim();
+  const email = String(body.email ?? target.email ?? '').trim().toLowerCase();
+
+  if (!displayName) {
+    return res.status(400).json({ error: 'Captain Name is required.' });
+  }
+  if (!teamName) {
+    return res.status(400).json({ error: 'Team Name is required.' });
+  }
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Please enter a valid Email address.' });
+  }
+
+  const rawUsername = String(body.username ?? target.username ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '.')
+    .replace(/[^a-z0-9._-]/g, '');
+  const username = rawUsername || email.split('@')[0].replace(/[^a-z0-9._-]/g, '') || 'captain';
+
+  const rawCode = String(body.teamCode ?? target.team_code ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 6);
+  const teamCode = rawCode || makeTeamCode(teamName);
+
+  const rawColor = String(body.teamColor ?? target.team_color ?? '#0DC0E8').trim();
+  const teamColor = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : String(target.team_color || '#0DC0E8');
+  const approved = typeof body.approved === 'boolean' ? body.approved : Boolean(target.approved);
+  const password = String(body.password ?? '').trim();
+
+  if (password.length > 0 && password.length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  }
+
+  // 4. Purse calculation guarding spent amount
+  const oldTotal = Number(target.total_purse ?? 0);
+  const oldRemaining = Number(target.remaining_purse ?? 0);
+  const spent = Math.max(0, oldTotal - oldRemaining);
+  const nextTotal =
+    body.totalPurse !== undefined && body.totalPurse !== null
+      ? Math.round(Number(body.totalPurse))
+      : oldTotal;
+
+  if (!Number.isFinite(nextTotal) || nextTotal < 0) {
+    return res.status(400).json({ error: 'Total Purse must be a valid non-negative number.' });
+  }
+  if (nextTotal < spent) {
+    return res.status(400).json({
+      error: `Total Purse cannot be lower than already spent amount (${spent}).`,
+    });
+  }
+  const nextRemaining = Math.max(0, nextTotal - spent);
+
+  // 5. Enforce unique Email and Username against other profiles
+  const { data: emailConflict } = await supabaseAdmin
+    .from('profiles')
+    .select('id, email')
+    .ilike('email', email)
+    .neq('id', userId)
+    .maybeSingle();
+
+  if (emailConflict) {
+    return res.status(400).json({ error: `Email "${email}" is already used by another account.` });
+  }
+
+  const { data: userConflict } = await supabaseAdmin
+    .from('profiles')
+    .select('id, username')
+    .ilike('username', username)
+    .neq('id', userId)
+    .maybeSingle();
+
+  if (userConflict) {
+    return res.status(400).json({ error: `Username "@${username}" is already taken.` });
+  }
+
+  // 6. Sync Supabase Auth credentials & metadata first (so Auth & Profiles never diverge)
+  const { data: authRecord, error: getAuthErr } = await supabaseAdmin.auth.admin.getUserById(userId);
+  if (getAuthErr || !authRecord?.user) {
+    return res.status(404).json({
+      error: getAuthErr?.message || 'Matching Auth login record was not found for this Captain.',
+    });
+  }
+
+  const authUpdates: {
+    email?: string;
+    password?: string;
+    email_confirm: boolean;
+    user_metadata: {
+      display_name: string;
+      team_name: string;
+      role: 'user';
+    };
+  } = {
+    email_confirm: true,
+    user_metadata: {
+      display_name: displayName,
+      team_name: teamName,
+      role: 'user',
+    },
+  };
+
+  if (authRecord.user.email?.toLowerCase() !== email) {
+    authUpdates.email = email;
+  }
+  if (password.length > 0) {
+    authUpdates.password = password;
+  }
+
+  const { error: authUpdateErr } = await supabaseAdmin.auth.admin.updateUserById(userId, authUpdates);
+  if (authUpdateErr) {
+    return res.status(400).json({ error: authUpdateErr.message });
+  }
+
+  // 7. Update public.profiles row
+  const { data: updatedProfile, error: profErr } = await supabaseAdmin
+    .from('profiles')
+    .update({
+      email,
+      username,
+      display_name: displayName,
+      team_name: teamName,
+      team_code: teamCode,
+      team_color: teamColor,
+      total_purse: nextTotal,
+      remaining_purse: nextRemaining,
+      approved,
+    })
+    .eq('id', userId)
+    .select('*')
+    .single();
+
+  if (profErr || !updatedProfile) {
+    return res.status(400).json({ error: profErr?.message || 'Failed updating Captain profile.' });
+  }
+
+  // 8. Refresh denormalized public auction state if this Captain currently leads the active lot
+  const { data: stateRow } = await supabaseAdmin
+    .from('auction_state')
+    .select('highest_bidder_id')
+    .eq('id', 1)
+    .maybeSingle();
+
+  if (stateRow?.highest_bidder_id === userId) {
+    await supabaseAdmin
+      .from('auction_state')
+      .update({ updated_at: new Date().toISOString() })
+      .eq('id', 1);
+  }
+
+  return res.status(200).json({ ok: true, profile: updatedProfile });
+}

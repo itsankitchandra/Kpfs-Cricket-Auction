@@ -21,11 +21,13 @@ import {
 import { DEFAULT_SETTINGS } from '../utils/auctionLogic';
 import { createBudgetConfig, DEFAULT_BUDGET_CONFIG } from '../utils/calc';
 import {
+  AdminRealtimeHandlers,
   AuctionBackendAdapter,
   CreateBidderInput,
   ProvisionCaptainsInput,
   PublicPlayerRegistrationInput,
   RoulettePreviewSyncPayload,
+  UpdateCaptainInput,
 } from './auctionBackend';
 import { supabase } from './supabaseClient';
 
@@ -165,6 +167,23 @@ function mapPublicStage(row: Record<string, unknown> | null): AuctionPublicState
     highestBidderName: row.highest_bidder_name ? String(row.highest_bidder_name) : null,
     highestBidderTeam: row.highest_bidder_team ? String(row.highest_bidder_team) : null,
     highestBidderColor: row.highest_bidder_color ? String(row.highest_bidder_color) : null,
+  };
+}
+
+function mapAdminStage(row: Record<string, unknown> | null): AuctionAdminState {
+  return {
+    ...mapPublicStage(row),
+    highestBidderId: row?.highest_bidder_id ? String(row.highest_bidder_id) : null,
+  };
+}
+
+function mapBid(row: Record<string, unknown>): BidRecord {
+  return {
+    id: String(row.id),
+    playerId: String(row.player_id),
+    userId: String(row.user_id),
+    amount: Number(row.amount),
+    createdAt: String(row.created_at ?? new Date().toISOString()),
   };
 }
 
@@ -357,18 +376,8 @@ class SupabaseBackend implements AuctionBackendAdapter {
     ]);
 
     const stageRow = stateRes.data as Record<string, unknown> | null;
-    const stage: AuctionAdminState = {
-      ...mapPublicStage(stageRow),
-      highestBidderId: stageRow?.highest_bidder_id ? String(stageRow.highest_bidder_id) : null,
-    };
-
-    const bids: BidRecord[] = (bidsRes.data ?? []).map((b: Record<string, unknown>) => ({
-      id: String(b.id),
-      playerId: String(b.player_id),
-      userId: String(b.user_id),
-      amount: Number(b.amount),
-      createdAt: String(b.created_at),
-    }));
+    const stage = mapAdminStage(stageRow);
+    const bids = (bidsRes.data ?? []).map((b) => mapBid(b as Record<string, unknown>));
 
     return {
       settings: mapSettings(settingsRes.data as Record<string, unknown> | null),
@@ -380,12 +389,43 @@ class SupabaseBackend implements AuctionBackendAdapter {
     };
   }
 
-  subscribeAdmin(onUpdate: () => void): () => void {
+  async fetchAdminLiveFeed(): Promise<{ stage: AuctionAdminState; bids: BidRecord[] }> {
+    const client = this.requireClient();
+    const [stateRes, bidsRes] = await Promise.all([
+      client.from('auction_state').select('*').eq('id', 1).single(),
+      client.from('bids').select('*').order('created_at', { ascending: false }).limit(120),
+    ]);
+    return {
+      stage: mapAdminStage((stateRes.data as Record<string, unknown> | null) ?? null),
+      bids: (bidsRes.data ?? []).map((b) => mapBid(b as Record<string, unknown>)),
+    };
+  }
+
+  subscribeAdmin(onUpdate: () => void, handlers?: AdminRealtimeHandlers): () => void {
     const client = this.requireClient();
     const channel = client
       .channel('kpfs_admin_live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_state' }, onUpdate)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'bids' }, onUpdate)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'auction_state' },
+        (payload) => {
+          if (payload.new && typeof payload.new === 'object') {
+            handlers?.onStageChange?.(mapAdminStage(payload.new as Record<string, unknown>));
+          }
+          onUpdate();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'bids' },
+        (payload) => {
+          if (payload.new && typeof payload.new === 'object') {
+            handlers?.onBidInsert?.(mapBid(payload.new as Record<string, unknown>));
+          }
+          onUpdate();
+        }
+      )
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'bids' }, onUpdate)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, onUpdate)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, onUpdate)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, onUpdate)
@@ -607,14 +647,20 @@ class SupabaseBackend implements AuctionBackendAdapter {
       }
     }
 
-    const json = (await response.json()) as T & { ok?: boolean; error?: string };
-    if (!response.ok || json.ok === false) {
+    const rawText = await response.text();
+    let json: (T & { ok?: boolean; error?: string }) | null = null;
+    try {
+      json = rawText ? (JSON.parse(rawText) as T & { ok?: boolean; error?: string }) : null;
+    } catch {
+      json = null;
+    }
+    if (!response.ok || json?.ok === false) {
       if (response.status === 401) {
         throw new Error('Session expired — please Sign Out and sign back in as Admin.');
       }
-      throw new Error(json.error ?? 'Admin request failed.');
+      throw new Error(json?.error ?? (rawText.trim() || `Admin request failed (HTTP ${response.status}).`));
     }
-    return json;
+    return (json ?? {}) as T;
   }
 
   async provisionCaptains(input: ProvisionCaptainsInput): Promise<ProvisionedCaptainResult[]> {
@@ -673,6 +719,17 @@ class SupabaseBackend implements AuctionBackendAdapter {
 
   async deleteCaptain(userId: string): Promise<void> {
     await this.callAdminApi('/api/delete-captain', { userId });
+  }
+
+  async updateCaptain(input: UpdateCaptainInput): Promise<Profile> {
+    const json = await this.callAdminApi<{ ok?: boolean; profile?: Record<string, unknown> }>(
+      '/api/update-captain',
+      input
+    );
+    if (!json.profile) {
+      throw new Error('Failed updating Captain profile.');
+    }
+    return mapProfile(json.profile);
   }
 
   async updateBidderProfile(userId: string, updates: Partial<Profile>): Promise<void> {

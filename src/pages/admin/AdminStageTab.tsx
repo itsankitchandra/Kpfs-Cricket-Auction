@@ -555,6 +555,10 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
               <h3 className="font-geo text-sm font-extrabold uppercase text-white">
                 Live Bid Feed
               </h3>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-emerald-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Live
+              </span>
             </div>
             <RotateCcw
               onClick={() => void onRefresh()}
@@ -563,11 +567,11 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
           </div>
 
           {activePlayerBids.length === 0 ? (
-            <div className="py-6 text-center text-xs text-slate-500">
+            <div className="py-10 text-center text-xs text-slate-500">
               Bids will stream here in real time.
             </div>
           ) : (
-            <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+            <div className="space-y-1.5 max-h-[440px] flex-1 overflow-y-auto pr-1">
               {activePlayerBids.map((bid, idx) => {
                 const bidder = profileMap.get(bid.userId);
                 return (

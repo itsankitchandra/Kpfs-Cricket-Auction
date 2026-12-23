@@ -51,9 +51,14 @@ export const AdminPortal: React.FC = () => {
   const [soundEnabled, setSoundEnabled] = useState(true);
 
   const refreshInFlightRef = useRef(false);
+  const queuedRefreshRef = useRef(false);
+  const liveInFlightRef = useRef(false);
 
   const refresh = useCallback(async () => {
-    if (refreshInFlightRef.current) return;
+    if (refreshInFlightRef.current) {
+      queuedRefreshRef.current = true;
+      return;
+    }
     refreshInFlightRef.current = true;
     try {
       const [data, ready] = await Promise.all([
@@ -64,27 +69,85 @@ export const AdminPortal: React.FC = () => {
       setReadiness(ready);
     } finally {
       refreshInFlightRef.current = false;
+      if (queuedRefreshRef.current) {
+        queuedRefreshRef.current = false;
+        void refresh();
+      }
+    }
+  }, []);
+
+  const refreshLiveFeed = useCallback(async () => {
+    if (liveInFlightRef.current) return;
+    liveInFlightRef.current = true;
+    try {
+      const tick = await auctionBackend.fetchAdminLiveFeed();
+      setSnapshot((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          stage: tick.stage,
+          bids: tick.bids,
+        };
+      });
+    } catch {
+      // ignore transient poll hiccups
+    } finally {
+      liveInFlightRef.current = false;
     }
   }, []);
 
   useEffect(() => {
     if (!profile || !profile.approved || profile.role !== 'admin') return undefined;
     void refresh();
-    const unsub = auctionBackend.subscribeAdmin(() => {
-      void refresh();
-    });
+    const unsub = auctionBackend.subscribeAdmin(
+      () => {
+        void refreshLiveFeed();
+        void refresh();
+      },
+      {
+        onBidInsert: (bid) => {
+          setSnapshot((prev) => {
+            if (!prev) return prev;
+            const exists = prev.bids.some((b) => b.id === bid.id);
+            const nextBids = exists ? prev.bids : [bid, ...prev.bids].slice(0, 120);
+            const shouldBumpStage =
+              prev.stage.activePlayerId === bid.playerId &&
+              bid.amount >= prev.stage.currentBid;
+            return {
+              ...prev,
+              bids: nextBids,
+              stage: shouldBumpStage
+                ? {
+                    ...prev.stage,
+                    currentBid: bid.amount,
+                    highestBidderId: bid.userId,
+                    bidCount: exists ? prev.stage.bidCount : prev.stage.bidCount + 1,
+                  }
+                : prev.stage,
+            };
+          });
+        },
+        onStageChange: (nextStage) => {
+          setSnapshot((prev) => (prev ? { ...prev, stage: nextStage } : prev));
+        },
+      }
+    );
     const unsubPresence = auctionBackend.subscribeLobbyPresence(profile, (ids) => {
       setRealtimeOnlineIds(ids);
     });
-    const interval = window.setInterval(() => {
+    const liveInterval = window.setInterval(() => {
+      void refreshLiveFeed();
+    }, 500);
+    const fullInterval = window.setInterval(() => {
       void refresh();
-    }, 1000);
+    }, 1500);
     return () => {
       unsub();
       unsubPresence();
-      window.clearInterval(interval);
+      window.clearInterval(liveInterval);
+      window.clearInterval(fullInterval);
     };
-  }, [profile, refresh]);
+  }, [profile, refresh, refreshLiveFeed]);
 
   // Auto-return stage & projector back to centered Roulette Wheel ~3.1s after SOLD / UNSOLD verdict
   useEffect(() => {

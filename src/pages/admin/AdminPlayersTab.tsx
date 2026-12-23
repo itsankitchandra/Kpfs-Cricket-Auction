@@ -922,7 +922,6 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                 <th className="py-3 px-3">Player</th>
                 <th className="py-3 px-3">Role & Set</th>
                 <th className="py-3 px-3">Base Price</th>
-                <th className="py-3 px-3">Stats</th>
                 <th className="py-3 px-3">Status / Winner</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
@@ -930,7 +929,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
             <tbody className="divide-y divide-white/[0.06]">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-sm text-slate-400">
+                  <td colSpan={6} className="py-12 text-center text-sm text-slate-400">
                     No players in pool yet. Open <strong>Player Approval</strong> or click <strong>Add Player</strong>.
                   </td>
                 </tr>
@@ -983,9 +982,6 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                     </td>
                     <td className="py-2.5 px-3 font-display text-lg font-bold text-amber-300 tabular-nums-strict">
                       {formatCurrency(p.basePrice, settings.currencyLabel)}
-                    </td>
-                    <td className="py-2.5 px-3 text-xs text-slate-300 tabular-nums-strict">
-                      M:{p.stats.matches} • R:{p.stats.runs} • W:{p.stats.wickets}
                     </td>
                     <td className="py-2.5 px-3">
                       {p.status === 'sold' ? (

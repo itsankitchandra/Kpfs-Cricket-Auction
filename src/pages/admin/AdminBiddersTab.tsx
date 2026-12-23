@@ -4,7 +4,10 @@ import {
   CheckCircle2,
   Download,
   Edit3,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
+  KeyRound,
   LayoutGrid,
   List,
   Plus,
@@ -78,7 +81,18 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
   }, [bidders, players]);
 
   const [editingBidder, setEditingBidder] = useState<Profile | null>(null);
-  const [purseInput, setPurseInput] = useState<number>(1000000);
+  const [editDisplayName, setEditDisplayName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editUsername, setEditUsername] = useState('');
+  const [editPassword, setEditPassword] = useState('');
+  const [showEditPassword, setShowEditPassword] = useState(false);
+  const [editTeamName, setEditTeamName] = useState('');
+  const [editTeamCode, setEditTeamCode] = useState('');
+  const [editTeamColor, setEditTeamColor] = useState('#0DC0E8');
+  const [editTotalPurse, setEditTotalPurse] = useState<number>(300000);
+  const [editApproved, setEditApproved] = useState<boolean>(true);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const [boosterBidder, setBoosterBidder] = useState<Profile | null>(null);
   const [boosterDelta, setBoosterDelta] = useState<number>(50000);
@@ -179,18 +193,68 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
     }
   };
 
-  const handleSavePurse = async (e: React.FormEvent) => {
+  const openEditCaptainModal = (b: Profile) => {
+    setEditingBidder(b);
+    setEditDisplayName(b.displayName);
+    setEditEmail(b.email);
+    setEditUsername(b.username || b.email.split('@')[0]);
+    setEditPassword('');
+    setShowEditPassword(false);
+    setEditTeamName(b.teamName);
+    setEditTeamCode(b.teamCode);
+    setEditTeamColor(b.teamColor || '#0DC0E8');
+    setEditTotalPurse(b.totalPurse);
+    setEditApproved(b.approved);
+    setEditError(null);
+  };
+
+  const handleSaveCaptainEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingBidder) return;
+    if (!editingBidder || editSaving) return;
+
+    const cleanPassword = editPassword.trim();
+    if (cleanPassword.length > 0 && cleanPassword.length < 6) {
+      setEditError('Password must be at least 6 characters (or leave blank to keep unchanged).');
+      return;
+    }
+
     const spent = Math.max(0, editingBidder.totalPurse - editingBidder.remainingPurse);
-    const nextTotal = Math.max(spent, Number(purseInput) || 0);
-    await auctionBackend.updateBidderProfile(editingBidder.id, {
-      totalPurse: nextTotal,
-      remainingPurse: Math.max(0, nextTotal - spent),
-    });
-    await onRefresh();
-    showToast(`Updated purse for ${editingBidder.teamName}.`, 'success');
-    setEditingBidder(null);
+    const parsedPurse = Number(editTotalPurse);
+    if (!Number.isFinite(parsedPurse) || parsedPurse < spent) {
+      setEditError(
+        `Total Purse cannot be lower than spent amount (${formatCurrency(spent, settings.currencyLabel)}).`
+      );
+      return;
+    }
+
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      await auctionBackend.updateCaptain({
+        userId: editingBidder.id,
+        displayName: editDisplayName.trim(),
+        email: editEmail.trim().toLowerCase(),
+        username: editUsername.trim(),
+        password: cleanPassword || undefined,
+        teamName: editTeamName.trim(),
+        teamCode: editTeamCode.trim().toUpperCase(),
+        teamColor: editTeamColor,
+        totalPurse: parsedPurse,
+        approved: editApproved,
+      });
+      await onRefresh();
+      showToast(
+        `Updated ${editDisplayName.trim()} (${editTeamName.trim()})${cleanPassword ? ' & password reset' : ''}!`,
+        'success'
+      );
+      setEditingBidder(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed updating Captain account.';
+      setEditError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setEditSaving(false);
+    }
   };
 
   const handleApplyBooster = async (sign: 1 | -1) => {
@@ -723,12 +787,9 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            setEditingBidder(b);
-                            setPurseInput(b.totalPurse);
-                          }}
+                          onClick={() => openEditCaptainModal(b)}
                           className="rounded-lg border border-white/15 bg-white/5 p-1.5 text-slate-300 hover:text-white mr-1.5"
-                          title="Adjust Total Purse"
+                          title="Edit Captain Profile, Credentials & Purse"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
                         </button>
@@ -837,12 +898,9 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditingBidder(bidder);
-                        setPurseInput(bidder.totalPurse);
-                      }}
+                      onClick={() => openEditCaptainModal(bidder)}
                       className="rounded-lg border border-white/15 bg-white/5 p-1.5 text-slate-300 hover:text-white"
-                      title="Adjust Total Purse"
+                      title="Edit Captain Profile, Credentials & Purse"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                     </button>
@@ -957,38 +1015,242 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
         </div>
       )}
 
-      {/* Adjust Purse Modal */}
+      {/* Full Edit Captain Profile, Login Credentials & Purse Modal */}
       {editingBidder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-md rounded-2xl border border-white/15 bg-[#0C1222] p-6">
+          <div className="glass-card w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0C1222] p-6">
             <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
-              <h3 className="font-geo text-lg font-extrabold uppercase text-white">
-                Adjust Purse — {editingBidder.teamName}
-              </h3>
-              <button type="button" onClick={() => setEditingBidder(null)} className="text-slate-400 hover:text-white">
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-display text-xs font-extrabold text-white shadow"
+                  style={{ backgroundColor: editTeamColor }}
+                >
+                  {editTeamCode || editingBidder.teamCode}
+                </span>
+                <div className="min-w-0">
+                  <h3 className="truncate font-geo text-lg font-extrabold uppercase text-white">
+                    Edit Captain — {editingBidder.teamName}
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Update profile, login email, password, username, team &amp; purse
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={editSaving}
+                onClick={() => setEditingBidder(null)}
+                className="text-slate-400 hover:text-white"
+              >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <form onSubmit={handleSavePurse} className="space-y-4">
+
+            {editError && (
+              <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2.5 text-xs font-semibold text-rose-200">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
+                <span>{editError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveCaptainEdit} autoComplete="off" className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                    Captain Name *
+                  </label>
+                  <input
+                    required
+                    value={editDisplayName}
+                    onChange={(e) => setEditDisplayName(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                    Team Name *
+                  </label>
+                  <input
+                    required
+                    value={editTeamName}
+                    onChange={(e) => setEditTeamName(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                    Email Address *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                    Username
+                  </label>
+                  <input
+                    value={editUsername}
+                    onChange={(e) => setEditUsername(e.target.value)}
+                    placeholder="captain.username"
+                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 font-mono text-sm text-[#0DC0E8]"
+                  />
+                </div>
+              </div>
+
               <div>
-                <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                  Total Purse ({settings.currencyLabel})
-                </label>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-xs font-bold uppercase text-slate-400">
+                    New Password
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditPassword(`Kpfs@${Math.floor(1000 + Math.random() * 9000)}`);
+                      setShowEditPassword(true);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0DC0E8] hover:underline"
+                  >
+                    <KeyRound className="h-3 w-3" />
+                    Generate Password
+                  </button>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showEditPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={editPassword}
+                    onChange={(e) => setEditPassword(e.target.value)}
+                    placeholder="Leave blank to keep existing password (min 6 chars)"
+                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 pr-10 font-mono text-sm text-amber-300 placeholder:font-sans placeholder:text-slate-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowEditPassword((v) => !v)}
+                    aria-label={showEditPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                  >
+                    {showEditPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                    Team Code
+                  </label>
+                  <input
+                    maxLength={6}
+                    value={editTeamCode}
+                    onChange={(e) =>
+                      setEditTeamCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+                    }
+                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 font-mono text-sm uppercase text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                    Team Color
+                  </label>
+                  <input
+                    type="color"
+                    value={editTeamColor}
+                    onChange={(e) => setEditTeamColor(e.target.value)}
+                    className="h-10 w-full cursor-pointer rounded-xl border border-white/15 bg-slate-900"
+                  />
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                    Portal Status
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setEditApproved((v) => !v)}
+                    className={`h-10 w-full inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-extrabold uppercase transition ${
+                      editApproved
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                        : 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                    }`}
+                  >
+                    {editApproved ? (
+                      <>
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Approved
+                      </>
+                    ) : (
+                      <>
+                        <ShieldAlert className="h-3.5 w-3.5" /> Suspended
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold uppercase text-slate-300">
+                    Total Purse ({settings.currencyLabel})
+                  </label>
+                  <span className="text-[11px] font-semibold text-slate-400 tabular-nums-strict">
+                    Spent:{' '}
+                    {formatCurrency(
+                      Math.max(0, editingBidder.totalPurse - editingBidder.remainingPurse),
+                      settings.currencyLabel
+                    )}
+                  </span>
+                </div>
                 <input
                   type="number"
-                  min={0}
+                  min={Math.max(0, editingBidder.totalPurse - editingBidder.remainingPurse)}
                   step={1000}
-                  value={purseInput}
-                  onChange={(e) => setPurseInput(Number(e.target.value))}
-                  className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
+                  value={editTotalPurse}
+                  onChange={(e) => setEditTotalPurse(Number(e.target.value))}
+                  className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm font-bold text-white"
                 />
+                <div className="flex items-center justify-between text-[11px] tabular-nums-strict">
+                  <span className="text-slate-400">Updated Balance After Save:</span>
+                  <span
+                    className={`font-extrabold ${
+                      Number(editTotalPurse) >=
+                      Math.max(0, editingBidder.totalPurse - editingBidder.remainingPurse)
+                        ? 'text-emerald-300'
+                        : 'text-rose-400'
+                    }`}
+                  >
+                    {formatCurrency(
+                      Math.max(
+                        0,
+                        (Number(editTotalPurse) || 0) -
+                          Math.max(0, editingBidder.totalPurse - editingBidder.remainingPurse)
+                      ),
+                      settings.currencyLabel
+                    )}
+                  </span>
+                </div>
               </div>
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setEditingBidder(null)} className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300">
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
+                <button
+                  type="button"
+                  disabled={editSaving}
+                  onClick={() => setEditingBidder(null)}
+                  className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-white/10"
+                >
                   Cancel
                 </button>
-                <button type="submit" className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white">
-                  Update Purse
+                <button
+                  type="submit"
+                  disabled={editSaving}
+                  className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white hover:brightness-110 disabled:opacity-50"
+                >
+                  {editSaving ? 'Saving Changes...' : 'Save All Changes'}
                 </button>
               </div>
             </form>
