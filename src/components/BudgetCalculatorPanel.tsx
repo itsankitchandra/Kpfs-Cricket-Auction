@@ -485,8 +485,8 @@ export const BudgetCalculatorPanel: React.FC<BudgetCalculatorPanelProps> = ({
         </div>
       )}
 
-      {/* 8 Summary Cards per Team */}
-      <div className="grid gap-3 grid-cols-2 sm:grid-cols-4 xl:grid-cols-8">
+      {/* 6 Summary Cards per Team */}
+      <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
         <div className="glass-card rounded-2xl p-3.5">
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Budget</p>
           <p className="mt-1 font-display text-xl font-extrabold text-white tabular-nums-strict">
@@ -544,40 +544,6 @@ export const BudgetCalculatorPanel: React.FC<BudgetCalculatorPanelProps> = ({
           </p>
           <p className="mt-1 font-display text-xl font-extrabold text-white tabular-nums-strict">
             {summary.boughtCount.Girls}/{summary.categories.Girls.slots}
-          </p>
-        </div>
-
-        <div className="glass-card rounded-2xl p-3.5 border border-[#0DC0E8]/30">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Max Bid Next Boy
-          </p>
-          <p
-            className={`mt-1 font-display font-extrabold tabular-nums-strict ${
-              summary.categories.Boys.isFull
-                ? 'text-rose-400 text-base mt-2'
-                : 'text-[#0DC0E8] text-xl'
-            }`}
-          >
-            {summary.categories.Boys.isFull
-              ? 'Not allowed'
-              : formatINR(summary.maxBidNextPlayer.Boys)}
-          </p>
-        </div>
-
-        <div className="glass-card rounded-2xl p-3.5 border border-fuchsia-400/30">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Max Bid Next Girl
-          </p>
-          <p
-            className={`mt-1 font-display font-extrabold tabular-nums-strict ${
-              summary.categories.Girls.isFull
-                ? 'text-rose-400 text-base mt-2'
-                : 'text-fuchsia-300 text-xl'
-            }`}
-          >
-            {summary.categories.Girls.isFull
-              ? 'Not allowed'
-              : formatINR(summary.maxBidNextPlayer.Girls)}
           </p>
         </div>
       </div>

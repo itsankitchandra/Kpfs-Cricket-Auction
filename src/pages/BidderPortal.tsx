@@ -627,7 +627,7 @@ export const BidderPortal: React.FC = () => {
                 </div>
                 {myWonPlayers.length === 0 ? (
                   <p className="py-4 text-center text-xs text-slate-400">
-                    You haven&apos;t won any players yet. The Roulette wheel will pop live once Divya spins.
+                    You haven&apos;t won any players yet. The Roulette wheel will pop live once the Roulette Handler spins.
                   </p>
                 ) : (
                   <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
@@ -773,9 +773,6 @@ export const BidderPortal: React.FC = () => {
                     <h2 className="font-geo text-4xl sm:text-5xl font-extrabold uppercase tracking-tight text-white leading-none">
                       {activePlayer.name}
                     </h2>
-                    <p className="mt-2 text-xs text-slate-400">
-                      {activePlayer.country || 'India'}
-                    </p>
                   </div>
                 </div>
 

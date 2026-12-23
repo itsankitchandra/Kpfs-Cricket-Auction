@@ -120,8 +120,6 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   const [bulkTier, setBulkTier] = useState('Set 1');
   const [bulkApplyBasePrice, setBulkApplyBasePrice] = useState(false);
   const [bulkBasePrice, setBulkBasePrice] = useState(settings.defaultBasePrice);
-  const [bulkApplyCountry, setBulkApplyCountry] = useState(false);
-  const [bulkCountry, setBulkCountry] = useState('India');
 
   // Add/Edit Modal State
   const [modalOpen, setModalOpen] = useState(false);
@@ -130,7 +128,6 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   const [role, setRole] = useState<PlayerRole>('Batter');
   const [category, setCategory] = useState<PlayerCategory>('Boys');
   const [tier, setTier] = useState('Set 1');
-  const [country, setCountry] = useState('India');
   const [basePrice, setBasePrice] = useState(settings.defaultBasePrice);
   const [photoUrl, setPhotoUrl] = useState('');
   const [matches, setMatches] = useState(0);
@@ -161,8 +158,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
-        p.tier.toLowerCase().includes(q) ||
-        (p.country ?? '').toLowerCase().includes(q)
+        p.tier.toLowerCase().includes(q)
       );
     });
   }, [players, search, statusFilter, roleFilter]);
@@ -222,7 +218,6 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
     if (bulkApplyBasePrice) {
       updates.basePrice = Math.max(10, Number(bulkBasePrice) || settings.defaultBasePrice);
     }
-    if (bulkApplyCountry) updates.country = bulkCountry.trim() || 'India';
 
     if (Object.keys(updates).length === 0) {
       showToast('Select at least one field to update.', 'warning');
@@ -251,7 +246,6 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
     setRole('Batter');
     setCategory('Boys');
     setTier('Set 1');
-    setCountry('India');
     setBasePrice(settings.categoryRules?.categories.Boys.basePrice ?? settings.defaultBasePrice);
     setPhotoUrl('');
     setMatches(0);
@@ -268,7 +262,6 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
     setRole(p.role);
     setCategory(p.category === 'Girls' ? 'Girls' : 'Boys');
     setTier(p.tier);
-    setCountry(p.country ?? 'India');
     setBasePrice(p.basePrice);
     setPhotoUrl(p.photoUrl ?? '');
     setMatches(p.stats.matches);
@@ -287,7 +280,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
       role,
       category,
       tier: tier.trim() || 'Set 1',
-      country: country.trim() || 'India',
+      country: 'India',
       basePrice: Math.max(10, Number(basePrice) || settings.defaultBasePrice),
       photoUrl: photoUrl.trim() || undefined,
       stats: {
@@ -805,7 +798,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
-            placeholder="Search player name, tier, or country..."
+            placeholder="Search player name or tier..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full rounded-xl border border-white/10 bg-slate-950/70 py-2 pl-9 pr-4 text-sm text-white placeholder:text-slate-500 focus:border-[#0DC0E8] focus:outline-none"
@@ -966,10 +959,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                     <td className="py-2.5 px-3">
                       <div className="flex items-center gap-3">
                         <PlayerAvatar player={p} size="sm" />
-                        <div>
-                          <div className="font-bold text-white">{p.name}</div>
-                          <div className="text-xs text-slate-400">{p.country || 'India'}</div>
-                        </div>
+                        <div className="font-bold text-white">{p.name}</div>
                       </div>
                     </td>
                     <td className="py-2.5 px-3">
@@ -1154,26 +1144,6 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                     min={10}
                     value={bulkBasePrice}
                     onChange={(e) => setBulkBasePrice(Number(e.target.value))}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  />
-                )}
-              </div>
-
-              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3 space-y-2">
-                <label className="flex items-center gap-2 text-xs font-bold uppercase text-white cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={bulkApplyCountry}
-                    onChange={(e) => setBulkApplyCountry(e.target.checked)}
-                    className="h-4 w-4 accent-[#0DC0E8]"
-                  />
-                  Update City / Country
-                </label>
-                {bulkApplyCountry && (
-                  <input
-                    value={bulkCountry}
-                    onChange={(e) => setBulkCountry(e.target.value)}
-                    placeholder="India"
                     className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
                   />
                 )}

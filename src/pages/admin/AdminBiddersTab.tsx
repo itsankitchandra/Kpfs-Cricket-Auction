@@ -757,8 +757,6 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
               summary: catSummary,
               squadCount,
               balancePlayers,
-              maxBidNextBoy,
-              maxBidNextGirl,
               reserveBalance,
             } = calculateBidderMaxBid(bidder, players, settings);
             const pctLeft =
@@ -860,7 +858,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                   <div className="rounded-xl bg-white/[0.04] p-2.5">
                     <div className="text-[10px] uppercase text-slate-400">Boys / Girls</div>
                     <div className="font-display text-sm font-extrabold text-white tabular-nums-strict mt-0.5 leading-tight">
@@ -875,14 +873,6 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                     <div className="text-[10px] uppercase text-slate-400">Balance</div>
                     <div className="font-display text-lg font-extrabold text-emerald-300 tabular-nums-strict">
                       {formatCurrency(bidder.remainingPurse, settings.currencyLabel)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-white/[0.04] p-2.5">
-                    <div className="text-[10px] uppercase text-slate-400">Max Bid (Boy / Girl)</div>
-                    <div className="font-display text-sm font-extrabold text-[#0DC0E8] tabular-nums-strict leading-tight mt-0.5">
-                      B: {maxBidNextBoy > 0 ? formatCurrency(maxBidNextBoy, settings.currencyLabel) : 'Full'}
-                      <br />
-                      G: {maxBidNextGirl > 0 ? formatCurrency(maxBidNextGirl, settings.currencyLabel) : 'Full'}
                     </div>
                   </div>
                   <div className="rounded-xl bg-white/[0.04] p-2.5">

@@ -130,7 +130,6 @@ export interface AuctionBackendAdapter {
   deleteCaptain(userId: string): Promise<void>;
   updateBidderProfile(userId: string, updates: Partial<Profile>): Promise<void>;
   applyBoosterPenalty(userId: string, delta: number): Promise<void>;
-  placeBidForTeam(userId: string, amount: number): Promise<{ ok: boolean; error?: string }>;
   revertSoldPlayer(playerId: string): Promise<void>;
   assignManualPurchase(input: {
     teamId: string;

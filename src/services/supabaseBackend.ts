@@ -902,15 +902,6 @@ class SupabaseBackend implements AuctionBackendAdapter {
     if (error) throw new Error(error.message);
   }
 
-  async placeBidForTeam(userId: string, amount: number): Promise<{ ok: boolean; error?: string }> {
-    const { error } = await this.requireClient().rpc('admin_place_bid_for_team', {
-      p_user_id: userId,
-      p_amount: amount,
-    });
-    if (error) return { ok: false, error: error.message };
-    return { ok: true };
-  }
-
   async fetchPublicBroadcastSnapshot(): Promise<PublicBroadcastSnapshot> {
     const { data, error } = await this.requireClient().rpc('get_public_broadcast_snapshot');
     if (error || !data) {

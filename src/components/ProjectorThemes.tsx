@@ -261,7 +261,7 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
 
               <div className="-skew-x-12 bg-gradient-to-r from-[#FFD21F] to-amber-300 px-5 py-1.5 shadow border-l-8 border-blue-800 w-11/12">
                 <div className="skew-x-12 font-geo text-sm sm:text-base font-extrabold uppercase text-[#0A1633]">
-                  {activePlayer.tier} • {activePlayer.country || 'India'} • Base{' '}
+                  {activePlayer.tier} • Base{' '}
                   {formatCurrency(activePlayer.basePrice, settings.currencyLabel)}
                 </div>
               </div>
@@ -333,8 +333,7 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
               {activePlayer.name}
             </h2>
             <p className="text-xs font-bold uppercase tracking-widest text-purple-200">
-              {activePlayer.country || 'India'} • Base{' '}
-              {formatCurrency(activePlayer.basePrice, settings.currencyLabel)}
+              Base {formatCurrency(activePlayer.basePrice, settings.currencyLabel)}
             </p>
           </div>
           <div className="lg:col-span-4 flex flex-col items-center gap-2 rounded-2xl border border-amber-300/35 bg-purple-950/80 p-6 shadow-2xl">
@@ -410,10 +409,7 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
             </div>
           </div>
         </div>
-        <div className="mt-5 flex flex-wrap justify-between items-center gap-3 border-t border-white/15 pt-4">
-          <span className="text-xs font-bold uppercase tracking-widest text-pink-200">
-            {activePlayer.country || 'India'}
-          </span>
+        <div className="mt-5 flex flex-wrap justify-end items-center gap-3 border-t border-white/15 pt-4">
           {statusPills}
         </div>
       </div>
@@ -449,7 +445,7 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
                   {activePlayer.name}
                 </h2>
                 <div className="mt-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
-                  Base: {formatCurrency(activePlayer.basePrice, settings.currencyLabel)} • {activePlayer.country || 'India'}
+                  Base: {formatCurrency(activePlayer.basePrice, settings.currencyLabel)}
                 </div>
               </div>
             </div>
@@ -499,7 +495,7 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
                 {activePlayer.role}
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-3 text-xs">
+            <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
                 <div className="text-slate-500 font-bold uppercase">Tier</div>
                 <div className="font-extrabold text-sm text-slate-900">{activePlayer.tier}</div>
@@ -509,10 +505,6 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
                 <div className="font-extrabold text-sm text-slate-900">
                   {formatCurrency(activePlayer.basePrice, settings.currencyLabel)}
                 </div>
-              </div>
-              <div>
-                <div className="text-slate-500 font-bold uppercase">Region</div>
-                <div className="font-extrabold text-sm text-slate-900">{activePlayer.country || 'India'}</div>
               </div>
             </div>
           </div>

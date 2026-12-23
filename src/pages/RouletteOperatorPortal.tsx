@@ -207,7 +207,7 @@ export const RouletteOperatorPortal: React.FC = () => {
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                {profile.displayName} • Spin-Only Access
+                Roulette Handler • Spin-Only Access
               </p>
             </div>
           </div>

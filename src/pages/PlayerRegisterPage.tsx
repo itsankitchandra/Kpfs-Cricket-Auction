@@ -253,26 +253,19 @@ export const PlayerRegisterPage: React.FC = () => {
                     <option value="Girls">Girls</option>
                   </select>
                 </div>
-                <div className="sm:col-span-2 space-y-3">
+                <div>
                   <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Profile Photo URL or Upload &amp; Crop
+                    Profile Photo
                   </label>
-                  <div className="flex flex-wrap gap-2">
-                    <input
-                      value={photoUrl}
-                      onChange={(e) => setPhotoUrl(e.target.value)}
-                      placeholder="https://... or upload picture to crop & align"
-                      className="flex-1 min-w-[200px] rounded-xl border border-white/15 bg-slate-900 px-3.5 py-2.5 text-sm text-white"
-                    />
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#0DC0E8]/45 bg-[#0DC0E8]/15 px-4 py-2.5 text-xs font-extrabold uppercase text-[#0DC0E8] hover:bg-[#0DC0E8]/25">
-                      <Upload className="h-4 w-4" />
-                      Upload &amp; Crop
-                      <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
-                    </label>
-                  </div>
+                  <label className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#0DC0E8]/45 bg-[#0DC0E8]/15 px-4 py-2.5 text-xs font-extrabold uppercase text-[#0DC0E8] hover:bg-[#0DC0E8]/25">
+                    <Upload className="h-4 w-4" />
+                    Upload
+                    <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
+                  </label>
+                </div>
 
-                  {photoUrl && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+                {photoUrl && (
+                  <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
                       <div className="flex items-center gap-3">
                         <img
                           src={photoUrl}
@@ -313,8 +306,7 @@ export const PlayerRegisterPage: React.FC = () => {
                         </button>
                       </div>
                     </div>
-                  )}
-                </div>
+                )}
               </div>
 
               <button

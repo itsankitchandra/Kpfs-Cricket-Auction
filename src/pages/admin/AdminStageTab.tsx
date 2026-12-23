@@ -24,8 +24,6 @@ import { CaptainLobbyStatusCard } from '../../components/CaptainLobbyStatusCard'
 import { HighestBidCenterPop } from '../../components/HighestBidCenterPop';
 import { ROLE_META, formatCurrency } from '../../utils/formatters';
 import {
-  calculateBidderMaxBid,
-  computeMinimumNextBid,
   getIncrementForBid,
 } from '../../utils/auctionLogic';
 import { soundEngine } from '../../utils/sound';
@@ -52,8 +50,6 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
     () => players.filter((p) => p.status === 'available' || p.status === 'unsold').length,
     [players]
   );
-
-  const bidders = useMemo(() => profiles.filter((p) => p.role === 'user'), [profiles]);
 
   const [busy, setBusy] = useState(false);
 
@@ -120,7 +116,6 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
   };
 
   const nextIncrement = getIncrementForBid(stage.currentBid, settings.slabs);
-  const minNextBid = computeMinimumNextBid(stage, activePlayer, settings);
 
   return (
     <div className="space-y-4">
@@ -138,7 +133,7 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
               Roulette Auction Flow • {eligiblePoolCount} Player(s) Remaining
             </div>
             <div className="text-[11px] text-slate-400">
-              Click Spin to cue Divya Shinde&apos;s Roulette Wheel on stage.
+              Click Spin to cue Roulette Handler&apos;s Wheel on stage.
             </div>
           </div>
 
@@ -164,10 +159,10 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
           <div className="glass-card rounded-3xl p-10 sm:p-12 text-center">
             <Radio className="mx-auto h-11 w-11 text-[#0DC0E8] mb-3 animate-pulse" />
             <h3 className="font-geo text-2xl font-extrabold text-white">
-              Waiting for Divya&apos;s Roulette Spin
+              Waiting for Roulette Handler&apos;s Spin
             </h3>
             <p className="mt-1.5 text-sm text-slate-400 max-w-md mx-auto">
-              Once all Captains are online, Divya Shinde spins the Roulette wheel and the selected player opens live for bidding.
+              Once all Captains are online, Roulette Handler spins the Roulette wheel and the selected player opens live for bidding.
             </p>
           </div>
         ) : (
@@ -285,7 +280,7 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
                       {activePlayer.name}
                     </h2>
                     <p className="mt-1.5 text-xs text-slate-400">
-                      {activePlayer.country || 'India'} • Stage:{' '}
+                      Stage:{' '}
                       <strong className="uppercase text-[#0DC0E8]">{stage.status}</strong>
                     </p>
                   </div>
@@ -519,11 +514,11 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
                 onClick={() =>
                   void runAction(
                     () => auctionBackend.requestNextRoulette(true),
-                    'Marked Unsold & opened Roulette for Divya!'
+                    'Marked Unsold & opened Roulette for Roulette Handler!'
                   )
                 }
                 className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/45 bg-amber-500/15 px-3.5 py-2.5 text-xs font-extrabold uppercase text-amber-300 hover:bg-amber-500/25 disabled:opacity-35"
-                title="No bids? Mark Unsold and send back to Divya's Roulette"
+                title="No bids? Mark Unsold and send back to Roulette Handler's Wheel"
               >
                 <Dices className="h-4 w-4" />
                 Next (Unsold &rarr; Roulette)
@@ -550,104 +545,8 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
         </div>
       </div>
 
-      {/* RIGHT: Host Floor Team Paddles + Live Bid Feed (Admin Only) */}
+      {/* RIGHT: Live Bid Feed (Admin Only) */}
       <div className="lg:col-span-4 flex flex-col gap-4">
-        {/* Host Floor Team Paddles */}
-        <div className="glass-card rounded-2xl p-4">
-          <div className="mb-2.5 flex items-center justify-between">
-            <div>
-              <h3 className="font-geo text-sm font-extrabold uppercase text-white">
-                Host Floor Team Paddles
-              </h3>
-              <p className="text-[11px] text-slate-400">
-                Log floor bids directly or let teams bid remotely
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            {bidders.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-5 text-center text-xs text-slate-400">
-                No Captains invited yet. Upload your Captain Excel in <strong>Teams &amp; Purses</strong>.
-              </div>
-            ) : (
-              bidders.map((team) => {
-                const activeCat = activePlayer?.category ?? 'Boys';
-                const {
-                  summary: catSum,
-                  squadCount,
-                  maxBidAllowed,
-                  boysCount,
-                  girlsCount,
-                  isCategoryFull,
-                  reserveBalance,
-                } = calculateBidderMaxBid(team, players, settings, activeCat);
-                const isLeading = stage.highestBidderId === team.id;
-                const canFloorBid =
-                  Boolean(activePlayer) &&
-                  ['waiting', 'live', 'paused'].includes(stage.status) &&
-                  !isLeading &&
-                  squadCount < catSum.squadSize &&
-                  !isCategoryFull &&
-                  minNextBid <= maxBidAllowed &&
-                  !busy;
-
-                return (
-                  <button
-                    key={team.id}
-                    type="button"
-                    disabled={!canFloorBid}
-                    onClick={() =>
-                      void runAction(async () => {
-                        const res = await auctionBackend.placeBidForTeam(team.id, minNextBid);
-                        if (!res.ok) throw new Error(res.error);
-                      })
-                    }
-                    className={`w-full flex items-center justify-between gap-2 rounded-xl border p-2.5 text-left transition ${
-                      isLeading
-                        ? 'border-emerald-400/70 bg-emerald-500/15'
-                        : canFloorBid
-                          ? 'border-white/10 bg-white/[0.04] hover:border-[#0DC0E8]/50 hover:bg-white/[0.08]'
-                          : 'border-white/5 bg-slate-950/50 opacity-50 cursor-not-allowed'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-display text-xs font-extrabold text-white"
-                        style={{ backgroundColor: team.teamColor }}
-                      >
-                        {team.teamCode}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-bold text-white">{team.teamName}</div>
-                        <div className="text-[10px] text-slate-400 tabular-nums-strict">
-                          Bal: {formatCurrency(team.remainingPurse, settings.currencyLabel)} • Res:{' '}
-                          {formatCurrency(reserveBalance, settings.currencyLabel)} • Max({activeCat}):{' '}
-                          {isCategoryFull ? 'Full' : formatCurrency(maxBidAllowed, settings.currencyLabel)}
-                        </div>
-                        <div className="text-[9px] text-slate-500 tabular-nums-strict">
-                          Boys {boysCount}/{catSum.categories.Boys.slots} • Girls {girlsCount}/
-                          {catSum.categories.Girls.slots} ({squadCount}/{catSum.squadSize})
-                        </div>
-                      </div>
-                    </div>
-                    <span
-                      className="shrink-0 rounded-lg px-2.5 py-1 font-display text-xs font-extrabold text-white"
-                      style={{ backgroundColor: isLeading ? '#10B981' : team.teamColor }}
-                    >
-                      {isLeading
-                        ? 'LEADING'
-                        : activePlayer
-                          ? formatCurrency(minNextBid, settings.currencyLabel)
-                          : '—'}
-                    </span>
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-
         {/* Live Bid Feed (Admin Only) */}
         <div className="glass-card rounded-2xl p-4 flex-1 flex flex-col">
           <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2.5">

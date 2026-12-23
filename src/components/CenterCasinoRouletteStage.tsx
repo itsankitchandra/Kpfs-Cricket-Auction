@@ -348,7 +348,7 @@ interface CenterCasinoRouletteStageProps {
   canFinalizeOpen?: boolean;
   finalizeDelayOffsetMs?: number;
   onAfterOpen?: () => void;
-  // Operator-only controls (Divya Spin-Only Access)
+  // Operator-only controls (Roulette Handler Spin-Only Access)
   readiness?: LobbyReadiness;
   allCaptainsReady?: boolean;
   enrichedActiveCount?: number;
@@ -1120,13 +1120,6 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
                   {enrichedActiveCount} / {readiness.totalCaptains}
                 </strong>
               </span>
-              {!canRealSpin && (
-                <span className="text-[11px] text-amber-400/90">
-                  {eligibleCount === 0
-                    ? '• Fun Spin Mode (No Players Yet)'
-                    : '• Fun Spin Ready (Live at 100% Join)'}
-                </span>
-              )}
             </div>
           )}
 
@@ -1140,7 +1133,11 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
               }
             }}
             disabled={spinningRequest || phase !== 'idle' || funSpinActive}
-            className="inline-flex w-full max-w-sm items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-red-600 via-orange-600 to-amber-500 px-6 py-4 text-sm font-black uppercase tracking-wider text-white shadow-[0_14px_38px_rgba(220,38,38,0.35)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+            className={`inline-flex w-full max-w-sm items-center justify-center gap-2.5 rounded-2xl px-6 py-4 text-sm font-black uppercase tracking-wider text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45 ${
+              canRealSpin
+                ? 'bg-gradient-to-r from-emerald-600 via-emerald-500 to-green-500 shadow-[0_14px_38px_rgba(16,185,129,0.4)]'
+                : 'bg-gradient-to-r from-red-600 via-orange-600 to-amber-500 shadow-[0_14px_38px_rgba(220,38,38,0.35)]'
+            }`}
           >
             {canRealSpin ? (
               <Disc3 className={`h-5 w-5 ${spinningRequest || phase === 'spinning' ? 'animate-spin' : ''}`} />
@@ -1149,24 +1146,18 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
             ) : (
               <Sparkles className="h-5 w-5" />
             )}
-            {funSpinActive
-              ? 'Fun Spin...'
-              : spinningRequest || phase === 'spinning'
-                ? 'Spinning Live...'
-                : phase === 'landed'
-                  ? 'Opening Live Bidding...'
-                  : canRealSpin
-                    ? 'Spin Wheel'
-                    : eligibleCount === 0
-                      ? 'Spin Wheel (Fun Mode)'
-                      : `Spin Wheel (Fun Mode • ${enrichedActiveCount}/${readiness?.totalCaptains ?? 0})`}
+            {funSpinActive || spinningRequest || phase === 'spinning'
+              ? 'Spinning...'
+              : phase === 'landed'
+                ? 'Opening Live Bidding...'
+                : 'Spin'}
           </button>
         </div>
       ) : (
         <div className="glass-panel relative z-10 mt-5 inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-bold uppercase tracking-wider text-amber-300">
           <Disc3 className={`h-4 w-4 ${phase === 'spinning' || funSpinActive ? 'animate-spin' : ''}`} />
           {funSpinActive
-            ? 'Fun Spin Live • Waiting for All Captains to Join'
+            ? 'Roulette Spinning...'
             : phase === 'spinning'
               ? 'Roulette Spinning Live...'
               : phase === 'landed'
