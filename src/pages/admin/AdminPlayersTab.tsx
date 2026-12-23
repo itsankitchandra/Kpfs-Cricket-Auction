@@ -22,6 +22,7 @@ import {
   PlayerCategory,
   PlayerRegistration,
   PlayerRole,
+  PlayerStats,
   PlayerStatus,
 } from '../../types/auction';
 import { auctionBackend } from '../../services/backend';
@@ -508,11 +509,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   const [tier, setTier] = useState('Set 1');
   const [basePrice, setBasePrice] = useState(settings.defaultBasePrice);
   const [photoUrl, setPhotoUrl] = useState('');
-  const [matches, setMatches] = useState(0);
-  const [runs, setRuns] = useState(0);
-  const [wickets, setWickets] = useState(0);
-  const [strikeRate, setStrikeRate] = useState(130);
-  const [economy, setEconomy] = useState(0);
+  const [editingStats, setEditingStats] = useState<PlayerStats | null>(null);
   const [savingPlayer, setSavingPlayer] = useState(false);
   const [duplicatesModalOpen, setDuplicatesModalOpen] = useState(false);
 
@@ -670,11 +667,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
     setTier('Set 1');
     setBasePrice(settings.categoryRules?.categories.Boys.basePrice ?? settings.defaultBasePrice);
     setPhotoUrl('');
-    setMatches(0);
-    setRuns(0);
-    setWickets(0);
-    setStrikeRate(135);
-    setEconomy(0);
+    setEditingStats(null);
     setModalOpen(true);
   };
 
@@ -687,11 +680,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
     setTier(p.tier);
     setBasePrice(p.basePrice);
     setPhotoUrl(p.photoUrl ?? '');
-    setMatches(p.stats.matches);
-    setRuns(p.stats.runs);
-    setWickets(p.stats.wickets);
-    setStrikeRate(p.stats.strikeRate);
-    setEconomy(p.stats.economy);
+    setEditingStats(p.stats);
     setModalOpen(true);
   }, []);
 
@@ -709,12 +698,12 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
         country: 'India',
         basePrice: Math.max(10, Number(basePrice) || settings.defaultBasePrice),
         photoUrl: photoUrl.trim() || undefined,
-        stats: {
-          matches: Math.max(0, Number(matches) || 0),
-          runs: Math.max(0, Number(runs) || 0),
-          wickets: Math.max(0, Number(wickets) || 0),
-          strikeRate: Math.max(0, Number(strikeRate) || 0),
-          economy: Math.max(0, Number(economy) || 0),
+        stats: editingStats ?? {
+          matches: 0,
+          runs: 0,
+          wickets: 0,
+          strikeRate: 0,
+          economy: 0,
         },
       };
       if (editingId) {
@@ -1613,56 +1602,6 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                       <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
                     </label>
                   </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-2 border-t border-white/10">
-                <div>
-                  <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">Matches</label>
-                  <input
-                    type="number"
-                    value={matches}
-                    onChange={(e) => setMatches(Number(e.target.value))}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-2.5 py-1.5 text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">Runs</label>
-                  <input
-                    type="number"
-                    value={runs}
-                    onChange={(e) => setRuns(Number(e.target.value))}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-2.5 py-1.5 text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">Wickets</label>
-                  <input
-                    type="number"
-                    value={wickets}
-                    onChange={(e) => setWickets(Number(e.target.value))}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-2.5 py-1.5 text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">Strike Rate</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={strikeRate}
-                    onChange={(e) => setStrikeRate(Number(e.target.value))}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-2.5 py-1.5 text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[10px] font-bold uppercase text-slate-400">Economy</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={economy}
-                    onChange={(e) => setEconomy(Number(e.target.value))}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-2.5 py-1.5 text-sm text-white"
-                  />
                 </div>
               </div>
 

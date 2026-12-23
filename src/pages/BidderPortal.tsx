@@ -756,41 +756,11 @@ export const BidderPortal: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Key Stats */}
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2">
-                    <div className="text-[9px] font-bold uppercase text-amber-300">Base</div>
-                    <div className="font-display text-xl font-extrabold text-white tabular-nums-strict">
-                      {formatCurrency(activePlayer.basePrice, settings.currencyLabel)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
-                    <div className="text-[9px] font-bold uppercase text-slate-400">Matches</div>
-                    <div className="font-display text-xl font-bold text-white tabular-nums-strict">
-                      {activePlayer.stats.matches}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
-                    <div className="text-[9px] font-bold uppercase text-slate-400">Runs</div>
-                    <div className="font-display text-xl font-bold text-white tabular-nums-strict">
-                      {activePlayer.stats.runs}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
-                    <div className="text-[9px] font-bold uppercase text-slate-400">Wickets</div>
-                    <div className="font-display text-xl font-bold text-white tabular-nums-strict">
-                      {activePlayer.stats.wickets}
-                    </div>
-                  </div>
-                  <div className="col-span-2 sm:col-span-1 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
-                    <div className="text-[9px] font-bold uppercase text-slate-400">
-                      {activePlayer.role === 'Bowler' ? 'Econ' : 'S/R'}
-                    </div>
-                    <div className="font-display text-xl font-bold text-white tabular-nums-strict">
-                      {activePlayer.role === 'Bowler'
-                        ? activePlayer.stats.economy || '-'
-                        : activePlayer.stats.strikeRate || '-'}
-                    </div>
+                {/* Base Price */}
+                <div className="inline-flex flex-col self-center sm:self-start rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-2.5">
+                  <div className="text-[9px] font-bold uppercase text-amber-300">Base Price</div>
+                  <div className="font-display text-xl font-extrabold text-white tabular-nums-strict">
+                    {formatCurrency(activePlayer.basePrice, settings.currencyLabel)}
                   </div>
                 </div>
               </div>
