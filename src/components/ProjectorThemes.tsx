@@ -61,9 +61,10 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
       { background: string; border: string; icon: string }
     > = {
       classic: {
-        background: 'radial-gradient(ellipse at 50% 0%, #1E3A8A 0%, #0A1633 55%, #072A18 100%)',
-        border: 'border-blue-400/35',
-        icon: 'text-[#FFD21F]',
+        background:
+          'radial-gradient(ellipse 80% 55% at 50% 0%, rgba(56, 81, 161, 0.72) 0%, #0A1530 52%, rgba(4, 217, 157, 0.16) 100%), linear-gradient(155deg, #09132B 0%, #060A14 100%)',
+        border: 'border-[#0DC0E8]/40',
+        icon: 'text-[#0DC0E8]',
       },
       royal: {
         background: 'linear-gradient(135deg, #2E1065 0%, #4C1D95 48%, #1E1B4B 100%)',
@@ -218,34 +219,48 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
     </div>
   );
 
-  // 1. CLASSIC THEME (Stadium night navy, skewed gold ribbons & spotlight bid coin)
+  // 1. CLASSIC THEME (Official KPFS Royal Blue, Cyan & Mint broadcast ribbons & spotlight coin)
   if (theme === 'classic') {
+    const classicStatusPills = (
+      <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold uppercase">
+        <span className="rounded-full bg-[#58B646] px-3 py-1 text-white shadow">
+          Sold {counts.sold}
+        </span>
+        <span className="rounded-full bg-red-600 px-3 py-1 text-white shadow">
+          UnSold {counts.unsold}
+        </span>
+        <span className="rounded-full bg-[#0DC0E8] px-3 py-1 text-[#060A14] shadow">
+          Available {counts.available}
+        </span>
+      </div>
+    );
+
     return wrapWithBars(
       <div
-        className={`relative overflow-hidden rounded-3xl border border-blue-400/35 shadow-2xl ${
+        className={`relative overflow-hidden rounded-3xl border border-[#0DC0E8]/40 shadow-2xl ${
           isPreview ? 'p-5' : 'p-6 sm:p-8 flex-1 min-h-[420px]'
         } flex flex-col justify-between`}
         style={{
           background:
-            'radial-gradient(ellipse at 50% 0%, #1E3A8A 0%, #0A1633 55%, #072A18 100%)',
+            'radial-gradient(ellipse 80% 55% at 50% 0%, rgba(56, 81, 161, 0.72) 0%, #0A1530 52%, rgba(4, 217, 157, 0.16) 100%), linear-gradient(155deg, #09132B 0%, #060A14 100%)',
         }}
       >
         {verdictOverlay}
-        {themeTopStrip('text-[#FFD21F]')}
+        {themeTopStrip('text-[#0DC0E8]')}
 
-        {/* Top Player Row: Circular Portrait + 3 Skewed Yellow Bars + Gold Coin Bid */}
+        {/* Top Player Row: Circular Portrait + 3 Skewed KPFS Ribbons + Bid Coin */}
         <div className="grid gap-6 lg:grid-cols-12 items-center my-auto py-2">
           <div className="lg:col-span-8 flex flex-col sm:flex-row items-center gap-5">
             <div className="flex flex-col items-center shrink-0">
               <div className="relative shrink-0">
-                <div className="rounded-full p-1.5 bg-gradient-to-br from-[#FFD21F] via-amber-400 to-orange-500 shadow-[0_0_35px_rgba(255,210,31,0.45)]">
+                <div className="rounded-full p-1.5 bg-gradient-to-br from-[#3851A1] via-[#0DC0E8] to-[#04D99D] shadow-[0_0_38px_rgba(13,192,232,0.42)]">
                   <PlayerAvatar
                     player={activePlayer}
                     size="lg"
-                    className="rounded-full !h-36 !w-36 sm:!h-44 sm:!w-44 border-4 border-[#0A1633]"
+                    className="rounded-full !h-36 !w-36 sm:!h-44 sm:!w-44 border-4 border-[#060A14]"
                   />
                 </div>
-                <span className="absolute -top-1 -left-1 flex h-10 w-10 items-center justify-center rounded-full border-2 border-white bg-red-600 font-display text-lg font-extrabold text-white shadow-lg">
+                <span className="absolute -top-1 -left-1 flex h-10 w-10 items-center justify-center rounded-full border-2 border-white bg-gradient-to-br from-[#3851A1] to-[#0DC0E8] font-display text-lg font-extrabold text-white shadow-lg">
                   #{lotNumber}
                 </span>
               </div>
@@ -253,35 +268,35 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
             </div>
 
             <div className="flex-1 w-full space-y-2.5">
-              <div className="-skew-x-12 bg-gradient-to-r from-[#FFC800] to-[#FFD93D] px-5 py-2.5 shadow-lg border-l-8 border-blue-900">
-                <div className="skew-x-12 font-display text-3xl sm:text-5xl font-extrabold uppercase tracking-wide text-[#0A1633] leading-none">
+              <div className="-skew-x-12 bg-gradient-to-r from-[#0DC0E8] via-[#2CE0F0] to-[#04D99D] px-5 py-2.5 shadow-[0_10px_28px_rgba(13,192,232,0.28)] border-l-8 border-[#3851A1]">
+                <div className="skew-x-12 font-display text-3xl sm:text-5xl font-extrabold uppercase tracking-wide text-[#060A14] leading-none">
                   {activePlayer.name}
                 </div>
               </div>
 
-              <div className="-skew-x-12 bg-gradient-to-r from-[#FFD21F] to-amber-300 px-5 py-1.5 shadow border-l-8 border-blue-800 w-11/12">
-                <div className="skew-x-12 font-geo text-sm sm:text-base font-extrabold uppercase text-[#0A1633]">
+              <div className="-skew-x-12 bg-gradient-to-r from-[#2AD3EE] to-[#4CE8BE] px-5 py-1.5 shadow border-l-8 border-[#3851A1] w-11/12">
+                <div className="skew-x-12 font-geo text-sm sm:text-base font-extrabold uppercase text-[#060A14]">
                   {activePlayer.tier} • Base{' '}
                   {formatCurrency(activePlayer.basePrice, settings.currencyLabel)}
                 </div>
               </div>
 
-              <div className="-skew-x-12 bg-gradient-to-r from-[#FFC800] to-amber-200 px-5 py-1.5 shadow border-l-8 border-blue-700 w-9/12">
-                <div className="skew-x-12 font-geo text-sm sm:text-base font-extrabold uppercase text-[#0A1633]">
+              <div className="-skew-x-12 bg-gradient-to-r from-[#04D99D] to-[#58B646] px-5 py-1.5 shadow border-l-8 border-[#3851A1] w-9/12">
+                <div className="skew-x-12 font-geo text-sm sm:text-base font-extrabold uppercase text-[#060A14]">
                   {activePlayer.role}
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Right: Gold Coin + Current Bid */}
+          {/* Right: KPFS Coin + Current Bid */}
           <div className="lg:col-span-4 flex flex-col items-center lg:items-end gap-3">
-            <div className="flex items-center gap-3.5 rounded-2xl border-2 border-[#FFD21F]/70 bg-[#0A1633]/92 px-5 py-4 shadow-2xl">
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#FFD21F] to-amber-600 text-[#0A1633] shadow-lg">
+            <div className="flex items-center gap-3.5 rounded-2xl border-2 border-[#0DC0E8]/70 bg-[#060E20]/95 px-5 py-4 shadow-[0_18px_45px_rgba(13,192,232,0.22)]">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full kpfs-gradient text-white shadow-glowKpfs">
                 <Coins className="h-8 w-8 stroke-[2.5]" />
               </div>
               <div>
-                <div className="text-[11px] font-extrabold uppercase tracking-widest text-[#FFD21F]">
+                <div className="text-[11px] font-extrabold uppercase tracking-widest text-[#0DC0E8]">
                   {stage.bidCount > 0 ? 'Current Bid' : 'Base Price'}
                 </div>
                 <div className="font-display text-4xl sm:text-5xl font-extrabold text-white tabular-nums-strict leading-none">
@@ -297,7 +312,7 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
           <span className="text-[11px] font-bold uppercase tracking-widest text-slate-300">
             Bids Placed: <strong className="text-white">{stage.bidCount}</strong>
           </span>
-          {statusPills}
+          {classicStatusPills}
         </div>
       </div>
     );

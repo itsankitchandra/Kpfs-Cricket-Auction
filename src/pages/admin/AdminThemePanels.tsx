@@ -104,8 +104,8 @@ export const AUCTION_THEMES: {
   {
     id: 'classic',
     label: 'CLASSIC',
-    desc: 'Stadium night navy, angled gold ribbons & spotlight bid coin.',
-    swatches: ['#0A1633', '#FFC800', '#072A18'],
+    desc: 'KPFS Cobalt, Cyan & Mint broadcast stage with angled ribbons & spotlight coin.',
+    swatches: ['#3851A1', '#0DC0E8', '#04D99D'],
   },
   {
     id: 'royal',
