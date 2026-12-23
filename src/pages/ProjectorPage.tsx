@@ -7,7 +7,6 @@ import {
   Maximize2,
   Minimize2,
   QrCode,
-  RefreshCw,
   RotateCcw,
   Search,
   Shield,
@@ -357,15 +356,6 @@ export const ProjectorPage: React.FC = () => {
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => void refresh()}
-              className="rounded-xl border border-white/15 bg-white/5 p-2 hover:bg-white/10"
-              title="Refresh Live State"
-            >
-              <RefreshCw className="h-4 w-4 text-slate-200" />
-            </button>
-
             <ThemeToggleButton />
 
             <button
@@ -522,6 +512,7 @@ export const ProjectorPage: React.FC = () => {
                       className="text-left rounded-2xl border border-white/15 bg-white text-slate-900 shadow-2xl overflow-hidden flex items-stretch hover:ring-2 hover:ring-amber-400 transition"
                     >
                       <div
+                        data-keep-dark="true"
                         className="w-28 sm:w-32 shrink-0 flex flex-col items-center justify-center p-4 text-white"
                         style={{ backgroundColor: team.teamColor }}
                       >
@@ -598,6 +589,7 @@ export const ProjectorPage: React.FC = () => {
                         >
                           <td className="py-3 px-4 font-bold text-white flex items-center gap-2.5">
                             <span
+                              data-keep-dark="true"
                               className="inline-flex h-7 w-7 items-center justify-center rounded-lg font-display text-xs font-extrabold text-white"
                               style={{ backgroundColor: team.teamColor }}
                             >
@@ -895,6 +887,7 @@ export const ProjectorPage: React.FC = () => {
             <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
               <div className="flex items-center gap-3">
                 <span
+                  data-keep-dark="true"
                   className="flex h-10 w-10 items-center justify-center rounded-xl font-display text-sm font-extrabold text-white"
                   style={{ backgroundColor: selectedTeam.teamColor }}
                 >

@@ -248,6 +248,7 @@ export const AuctionDashboardsView: React.FC<AuctionDashboardsViewProps> = ({
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span
+                          data-keep-dark="true"
                           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-display text-sm font-extrabold text-white shadow"
                           style={{ backgroundColor: team.teamColor }}
                         >
@@ -392,6 +393,7 @@ export const AuctionDashboardsView: React.FC<AuctionDashboardsViewProps> = ({
                           {owner ? (
                             <div className="flex items-center gap-2">
                               <span
+                                data-keep-dark="true"
                                 className="inline-flex h-6 w-6 items-center justify-center rounded-md font-display text-[10px] font-extrabold text-white"
                                 style={{ backgroundColor: owner.teamColor }}
                               >

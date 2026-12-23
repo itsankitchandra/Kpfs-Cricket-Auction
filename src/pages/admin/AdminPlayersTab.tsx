@@ -143,6 +143,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   const [wickets, setWickets] = useState(0);
   const [strikeRate, setStrikeRate] = useState(130);
   const [economy, setEconomy] = useState(0);
+  const [savingPlayer, setSavingPlayer] = useState(false);
 
   const profileMap = useMemo(() => new Map(profiles.map((u) => [u.id, u])), [profiles]);
 
@@ -282,39 +283,47 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
 
   const handleSavePlayer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
-    const payload = {
-      name: name.trim(),
-      role,
-      category,
-      tier: tier.trim() || 'Set 1',
-      country: 'India',
-      basePrice: Math.max(10, Number(basePrice) || settings.defaultBasePrice),
-      photoUrl: photoUrl.trim() || undefined,
-      stats: {
-        matches: Math.max(0, Number(matches) || 0),
-        runs: Math.max(0, Number(runs) || 0),
-        wickets: Math.max(0, Number(wickets) || 0),
-        strikeRate: Math.max(0, Number(strikeRate) || 0),
-        economy: Math.max(0, Number(economy) || 0),
-      },
-    };
-    if (editingId) {
-      await auctionBackend.updatePlayer(editingId, payload);
-      showToast('Player updated.', 'success');
-    } else {
-      await auctionBackend.addPlayer(payload);
-      showToast('Player added.', 'success');
+    if (!name.trim() || savingPlayer) return;
+    setSavingPlayer(true);
+    try {
+      const payload = {
+        name: name.trim(),
+        role,
+        category,
+        tier: tier.trim() || 'Set 1',
+        country: 'India',
+        basePrice: Math.max(10, Number(basePrice) || settings.defaultBasePrice),
+        photoUrl: photoUrl.trim() || undefined,
+        stats: {
+          matches: Math.max(0, Number(matches) || 0),
+          runs: Math.max(0, Number(runs) || 0),
+          wickets: Math.max(0, Number(wickets) || 0),
+          strikeRate: Math.max(0, Number(strikeRate) || 0),
+          economy: Math.max(0, Number(economy) || 0),
+        },
+      };
+      if (editingId) {
+        await auctionBackend.updatePlayer(editingId, payload);
+        showToast('Player updated.', 'success');
+      } else {
+        await auctionBackend.addPlayer(payload);
+        showToast('Player added.', 'success');
+      }
+      await onRefresh();
+      setModalOpen(false);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save player.', 'error');
+    } finally {
+      setSavingPlayer(false);
     }
-    await onRefresh();
-    setModalOpen(false);
   };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     try {
-      const compressed = await compressImageFile(file, 320, 0.8);
+      const compressed = await compressImageFile(file, 280, 0.78);
       setPhotoUrl(compressed);
       showToast('Photo compressed & attached.', 'success');
     } catch {
@@ -632,9 +641,13 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
-                            await auctionBackend.rejectPlayerRegistration(reg.id);
-                            await onRefresh();
-                            showToast(`Dismissed registration for ${reg.name}.`, 'info');
+                            try {
+                              await auctionBackend.rejectPlayerRegistration(reg.id);
+                              await onRefresh();
+                              showToast(`Dismissed registration for ${reg.name}.`, 'info');
+                            } catch (err) {
+                              showToast(err instanceof Error ? err.message : 'Failed to reject registration.', 'error');
+                            }
                           }}
                           className="rounded-lg border border-white/15 p-1.5 text-slate-400 hover:border-rose-400/40 hover:text-rose-300"
                           title="Reject"
@@ -692,12 +705,20 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
           {counts.unsold > 0 && (
             <button
               type="button"
+              disabled={bulkBusy}
               onClick={async () => {
-                await auctionBackend.reAuctionUnsold();
-                await onRefresh();
-                showToast(`Returned ${counts.unsold} unsold player(s) to Available pool.`, 'success');
+                setBulkBusy(true);
+                try {
+                  await auctionBackend.reAuctionUnsold();
+                  await onRefresh();
+                  showToast(`Returned ${counts.unsold} unsold player(s) to Available pool.`, 'success');
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Failed to return unsold players.', 'error');
+                } finally {
+                  setBulkBusy(false);
+                }
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/25"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Re-Auction Unsold ({counts.unsold})
@@ -1023,9 +1044,13 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
-                            await auctionBackend.deletePlayer(p.id);
-                            await onRefresh();
-                            showToast('Player deleted.', 'info');
+                            try {
+                              await auctionBackend.deletePlayer(p.id);
+                              await onRefresh();
+                              showToast('Player deleted.', 'info');
+                            } catch (err) {
+                              showToast(err instanceof Error ? err.message : 'Failed to delete player.', 'error');
+                            }
                           }}
                           className="rounded-lg border border-rose-500/25 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/25"
                         >
@@ -1333,9 +1358,10 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white"
+                  disabled={savingPlayer}
+                  className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white disabled:opacity-50"
                 >
-                  Save Player
+                  {savingPlayer ? 'Saving...' : 'Save Player'}
                 </button>
               </div>
             </form>

@@ -43,6 +43,7 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
   const [syncBudgetToCaptains, setSyncBudgetToCaptains] = useState<boolean>(true);
   const [syncPoolBasePrices, setSyncPoolBasePrices] = useState<boolean>(true);
   const [savingRules, setSavingRules] = useState(false);
+  const [resettingStage, setResettingStage] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const lastSyncedSigRef = useRef<string>(JSON.stringify(settings));
 
@@ -186,15 +187,23 @@ export const AdminRulesResultsTab: React.FC<AdminRulesResultsTabProps> = ({
             )}
             <button
               type="button"
+              disabled={resettingStage || savingRules}
               onClick={async () => {
-                await auctionBackend.resetStageAndBids();
-                await onRefresh();
-                showToast('Auction stage & bids reset. Captains and player pool preserved.', 'info');
+                setResettingStage(true);
+                try {
+                  await auctionBackend.resetStageAndBids();
+                  await onRefresh();
+                  showToast('Auction stage & bids reset. Captains and player pool preserved.', 'info');
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Failed to reset stage.', 'error');
+                } finally {
+                  setResettingStage(false);
+                }
               }}
-              className="h-10 inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 text-xs font-bold text-amber-300 hover:bg-amber-500/20"
+              className="h-10 inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 text-xs font-bold text-amber-300 hover:bg-amber-500/20 disabled:opacity-45"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Reset Stage &amp; Bids
+              <RefreshCw className={`h-3.5 w-3.5 ${resettingStage ? 'animate-spin' : ''}`} />
+              {resettingStage ? 'Resetting...' : 'Reset Stage & Bids'}
             </button>
             <button
               type="submit"

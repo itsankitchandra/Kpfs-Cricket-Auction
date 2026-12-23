@@ -743,6 +743,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                       <td className="py-3 px-4 font-bold text-white">
                         <div className="flex items-center gap-2.5">
                           <span
+                            data-keep-dark="true"
                             className="flex h-8 w-8 items-center justify-center rounded-lg font-display text-xs font-extrabold text-white"
                             style={{ backgroundColor: b.teamColor }}
                           >
@@ -839,6 +840,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div
+                      data-keep-dark="true"
                       className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl font-display text-sm font-extrabold text-white"
                       style={{ backgroundColor: bidder.teamColor }}
                     >
@@ -1023,6 +1025,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
             <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-3 min-w-0">
                 <span
+                  data-keep-dark="true"
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-display text-xs font-extrabold text-white shadow"
                   style={{ backgroundColor: editTeamColor }}
                 >

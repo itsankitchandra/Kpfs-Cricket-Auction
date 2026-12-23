@@ -29,7 +29,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   imageSrc,
   onCancel,
   onConfirm,
-  outputSize = 400,
+  outputSize = 280,
   title = 'Crop & Align Profile Photo',
   subtitle = 'Drag to align face inside the circle, zoom or rotate, then confirm.',
   transparent = false,
@@ -197,7 +197,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     drawCrop(exportCanvas, outputSize, false);
     const dataUrl = transparent
       ? exportCanvas.toDataURL('image/png')
-      : exportCanvas.toDataURL('image/jpeg', 0.86);
+      : exportCanvas.toDataURL('image/jpeg', 0.78);
     onConfirm(dataUrl);
   };
 

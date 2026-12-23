@@ -273,6 +273,12 @@ function mapRegistration(row: Record<string, unknown>): PlayerRegistration {
   };
 }
 
+const PLAYER_LIGHT_COLS =
+  'id, name, role, category, tier, country, base_price, matches, runs, wickets, strike_rate, economy, status, sold_to_user_id, sold_price, sold_at, created_at';
+const REG_LIGHT_COLS =
+  'id, name, email, phone, role, category, tier, country, matches, runs, wickets, strike_rate, economy, status, source, invite_sent_at, approved_player_id, approved_at, created_at';
+const PHOTO_BATCH_SIZE = 8;
+
 class SupabaseBackend implements AuctionBackendAdapter {
   readonly mode = 'supabase' as const;
 
@@ -283,6 +289,151 @@ class SupabaseBackend implements AuctionBackendAdapter {
   private rouletteLocalChannel: BroadcastChannel | null = null;
   private pendingRoulettePayload: RoulettePreviewSyncPayload | null = null;
   private rouletteSyncListeners = new Set<(payload: RoulettePreviewSyncPayload) => void>();
+  private playerPhotoCache = new Map<string, string | null>();
+  private playerPhotoBytesCache = new Map<string, number>();
+  private playerPhotoInFlight = new Set<string>();
+  private regPhotoCache = new Map<string, string | null>();
+  private regPhotoInFlight = new Set<string>();
+
+  private syncPlayerRealtimeCache(payload: { new?: unknown; old?: unknown }) {
+    const newRow = (payload.new && typeof payload.new === 'object' ? payload.new : null) as
+      | Record<string, unknown>
+      | null;
+    if (newRow?.id) {
+      const pid = String(newRow.id);
+      if ('photo_url' in newRow) {
+        this.playerPhotoCache.set(pid, newRow.photo_url ? String(newRow.photo_url) : null);
+      } else {
+        this.playerPhotoCache.delete(pid);
+      }
+      this.playerPhotoBytesCache.delete(pid);
+      return;
+    }
+    const oldRow = (payload.old && typeof payload.old === 'object' ? payload.old : null) as
+      | Record<string, unknown>
+      | null;
+    if (oldRow?.id) {
+      const pid = String(oldRow.id);
+      this.playerPhotoCache.delete(pid);
+      this.playerPhotoBytesCache.delete(pid);
+    }
+  }
+
+  private async fetchMissingPlayerPhotos(ids: string[]): Promise<void> {
+    if (!supabase || ids.length === 0) return;
+    const queued = ids.filter((id) => id && !this.playerPhotoInFlight.has(id));
+    if (queued.length === 0) return;
+
+    for (const id of queued) this.playerPhotoInFlight.add(id);
+    try {
+      for (let i = 0; i < queued.length; i += PHOTO_BATCH_SIZE) {
+        const chunk = queued.slice(i, i + PHOTO_BATCH_SIZE);
+        const { data, error } = await supabase.rpc('get_player_photos', { p_ids: chunk });
+        if (error || !Array.isArray(data)) continue;
+        const seenInChunk = new Set<string>();
+        for (const item of data as Record<string, unknown>[]) {
+          const pid = String(item.id ?? '');
+          if (!pid) continue;
+          seenInChunk.add(pid);
+          const url = item.photo_url ? String(item.photo_url) : null;
+          this.playerPhotoCache.set(pid, url);
+          if (item.photo_bytes !== undefined && item.photo_bytes !== null) {
+            this.playerPhotoBytesCache.set(pid, Number(item.photo_bytes));
+          }
+        }
+        for (const pid of chunk) {
+          if (!seenInChunk.has(pid) && !this.playerPhotoCache.has(pid)) {
+            this.playerPhotoCache.set(pid, null);
+          }
+        }
+      }
+    } catch {
+      // Non-critical background hydration; next snapshot poll retries
+    } finally {
+      for (const id of queued) this.playerPhotoInFlight.delete(id);
+    }
+  }
+
+  private async fetchMissingRegPhotos(ids: string[]): Promise<void> {
+    if (!supabase || ids.length === 0) return;
+    const queued = ids.filter((id) => id && !this.regPhotoInFlight.has(id));
+    if (queued.length === 0) return;
+
+    for (const id of queued) this.regPhotoInFlight.add(id);
+    try {
+      for (let i = 0; i < queued.length; i += PHOTO_BATCH_SIZE) {
+        const chunk = queued.slice(i, i + PHOTO_BATCH_SIZE);
+        const { data, error } = await supabase
+          .from('player_registrations')
+          .select('id, photo_url')
+          .in('id', chunk);
+        if (error || !Array.isArray(data)) continue;
+        for (const item of data as Record<string, unknown>[]) {
+          const rid = String(item.id ?? '');
+          if (!rid) continue;
+          this.regPhotoCache.set(rid, item.photo_url ? String(item.photo_url) : null);
+        }
+      }
+    } catch {
+      // Non-critical background hydration; next snapshot poll retries
+    } finally {
+      for (const id of queued) this.regPhotoInFlight.delete(id);
+    }
+  }
+
+  private hydratePlayerRows(rawRows: Record<string, unknown>[]): Player[] {
+    const missingIds: string[] = [];
+    const hydrated: Player[] = rawRows.map((row) => {
+      const mapped = mapPlayer(row);
+      const bytes =
+        row.photo_bytes !== undefined && row.photo_bytes !== null
+          ? Number(row.photo_bytes)
+          : undefined;
+      if (mapped.photoUrl) {
+        this.playerPhotoCache.set(mapped.id, mapped.photoUrl);
+        if (bytes !== undefined) this.playerPhotoBytesCache.set(mapped.id, bytes);
+        return mapped;
+      }
+      if (bytes === 0) {
+        this.playerPhotoCache.set(mapped.id, null);
+        this.playerPhotoBytesCache.set(mapped.id, 0);
+        return mapped;
+      }
+      const cachedUrl = this.playerPhotoCache.get(mapped.id);
+      const cachedBytes = this.playerPhotoBytesCache.get(mapped.id);
+      const stale = bytes !== undefined && cachedBytes !== bytes;
+      if (!this.playerPhotoCache.has(mapped.id) || stale) {
+        missingIds.push(mapped.id);
+      }
+      return cachedUrl ? { ...mapped, photoUrl: cachedUrl } : mapped;
+    });
+
+    if (missingIds.length > 0) {
+      void this.fetchMissingPlayerPhotos(missingIds);
+    }
+    return hydrated;
+  }
+
+  private hydrateRegistrationRows(rawRows: Record<string, unknown>[]): PlayerRegistration[] {
+    const missingIds: string[] = [];
+    const hydrated = rawRows.map((row) => {
+      const mapped = mapRegistration(row);
+      if (mapped.photoUrl) {
+        this.regPhotoCache.set(mapped.id, mapped.photoUrl);
+        return mapped;
+      }
+      if (!this.regPhotoCache.has(mapped.id)) {
+        missingIds.push(mapped.id);
+      }
+      const cached = this.regPhotoCache.get(mapped.id);
+      return cached ? { ...mapped, photoUrl: cached } : mapped;
+    });
+
+    if (missingIds.length > 0) {
+      void this.fetchMissingRegPhotos(missingIds);
+    }
+    return hydrated;
+  }
 
   private normalizePreviewPayload(raw: Partial<RoulettePreviewSyncPayload>): RoulettePreviewSyncPayload {
     return {
@@ -459,11 +610,18 @@ class SupabaseBackend implements AuctionBackendAdapter {
     const [settingsRes, stateRes, playersRes, profilesRes, bidsRes, regsRes] = await Promise.all([
       client.from('auction_settings').select('*').eq('id', 1).single(),
       client.from('auction_state').select('*').eq('id', 1).single(),
-      client.from('players').select('*').order('created_at', { ascending: false }),
+      client.from('players').select(PLAYER_LIGHT_COLS).order('created_at', { ascending: false }),
       client.from('profiles').select('*').order('created_at', { ascending: true }),
       client.from('bids').select('*').order('created_at', { ascending: false }).limit(120),
-      client.from('player_registrations').select('*').order('created_at', { ascending: false }),
+      client.from('player_registrations').select(REG_LIGHT_COLS).order('created_at', { ascending: false }),
     ]);
+
+    if (settingsRes.error) throw new Error(settingsRes.error.message);
+    if (stateRes.error) throw new Error(stateRes.error.message);
+    if (playersRes.error) throw new Error(playersRes.error.message);
+    if (profilesRes.error) throw new Error(profilesRes.error.message);
+    if (bidsRes.error) throw new Error(bidsRes.error.message);
+    if (regsRes.error) throw new Error(regsRes.error.message);
 
     const stageRow = stateRes.data as Record<string, unknown> | null;
     const stage = mapAdminStage(stageRow);
@@ -472,10 +630,10 @@ class SupabaseBackend implements AuctionBackendAdapter {
     return {
       settings: mapSettings(settingsRes.data as Record<string, unknown> | null),
       stage,
-      players: (playersRes.data ?? []).map((p) => mapPlayer(p as Record<string, unknown>)),
+      players: this.hydratePlayerRows((playersRes.data ?? []) as Record<string, unknown>[]),
       profiles: (profilesRes.data ?? []).map((u) => mapProfile(u as Record<string, unknown>)),
       bids,
-      registrations: (regsRes.data ?? []).map((r) => mapRegistration(r as Record<string, unknown>)),
+      registrations: this.hydrateRegistrationRows((regsRes.data ?? []) as Record<string, unknown>[]),
     };
   }
 
@@ -485,6 +643,8 @@ class SupabaseBackend implements AuctionBackendAdapter {
       client.from('auction_state').select('*').eq('id', 1).single(),
       client.from('bids').select('*').order('created_at', { ascending: false }).limit(120),
     ]);
+    if (stateRes.error) throw new Error(stateRes.error.message);
+    if (bidsRes.error) throw new Error(bidsRes.error.message);
     return {
       stage: mapAdminStage((stateRes.data as Record<string, unknown> | null) ?? null),
       bids: (bidsRes.data ?? []).map((b) => mapBid(b as Record<string, unknown>)),
@@ -516,10 +676,26 @@ class SupabaseBackend implements AuctionBackendAdapter {
         }
       )
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'bids' }, onUpdate)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, (payload) => {
+        this.syncPlayerRealtimeCache(payload);
+        onUpdate();
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, onUpdate)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, onUpdate)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'player_registrations' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'player_registrations' }, (payload) => {
+        const regNew = (payload.new && typeof payload.new === 'object' ? payload.new : null) as
+          | Record<string, unknown>
+          | null;
+        if (regNew?.id) {
+          const rid = String(regNew.id);
+          if ('photo_url' in regNew) {
+            this.regPhotoCache.set(rid, regNew.photo_url ? String(regNew.photo_url) : null);
+          } else {
+            this.regPhotoCache.delete(rid);
+          }
+        }
+        onUpdate();
+      })
       .subscribe();
 
     return () => {
@@ -636,9 +812,13 @@ class SupabaseBackend implements AuctionBackendAdapter {
       delete payload.category;
       const { error: retryErr } = await client.from('players').update(payload).eq('id', playerId);
       if (retryErr) throw new Error(retryErr.message);
-      return;
+    } else if (error) {
+      throw new Error(error.message);
     }
-    if (error) throw new Error(error.message);
+    if (updates.photoUrl !== undefined) {
+      this.playerPhotoCache.set(playerId, updates.photoUrl || null);
+      this.playerPhotoBytesCache.delete(playerId);
+    }
   }
 
   async deletePlayer(playerId: string): Promise<void> {
@@ -646,6 +826,8 @@ class SupabaseBackend implements AuctionBackendAdapter {
     await client.rpc('admin_revert_sold_player', { p_player_id: playerId });
     const { error } = await client.from('players').delete().eq('id', playerId);
     if (error) throw new Error(error.message);
+    this.playerPhotoCache.delete(playerId);
+    this.playerPhotoBytesCache.delete(playerId);
   }
 
   async bulkImportPlayers(players: Omit<Player, 'id' | 'status'>[]): Promise<void> {
@@ -782,7 +964,11 @@ class SupabaseBackend implements AuctionBackendAdapter {
       p_reg_id: regId,
     });
     if (error) throw new Error(error.message);
-    return String(data ?? '');
+    const playerId = String(data ?? '');
+    if (playerId && this.regPhotoCache.has(regId)) {
+      this.playerPhotoCache.set(playerId, this.regPhotoCache.get(regId) ?? null);
+    }
+    return playerId;
   }
 
   async approveAllPlayerRegistrations(): Promise<number> {
@@ -805,6 +991,9 @@ class SupabaseBackend implements AuctionBackendAdapter {
       .delete()
       .in('id', regIds);
     if (error) throw new Error(error.message);
+    for (const id of regIds) {
+      this.regPhotoCache.delete(id);
+    }
   }
 
   async deleteCaptain(userId: string): Promise<void> {
@@ -1094,10 +1283,15 @@ class SupabaseBackend implements AuctionBackendAdapter {
       ? (payload.players as Record<string, unknown>[])
       : [];
 
+    const mappedActive = playerRow ? mapPlayer(playerRow) : null;
+    if (mappedActive?.photoUrl) {
+      this.playerPhotoCache.set(mappedActive.id, mappedActive.photoUrl);
+    }
+
     return {
       settings: mapSettings(settingsRow),
       stage: mapPublicStage(stageRow),
-      activePlayer: playerRow ? mapPlayer(playerRow) : null,
+      activePlayer: mappedActive,
       counts: {
         total: Number(countsObj.total ?? 0),
         available: Number(countsObj.available ?? 0),
@@ -1114,7 +1308,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
         remainingPurse: Number(t.remaining_purse ?? 0),
         squadCount: Number(t.squad_count ?? 0),
       })),
-      players: rawPlayers.map((p) => mapPlayer(p)),
+      players: this.hydratePlayerRows(rawPlayers),
     };
   }
 
@@ -1125,7 +1319,10 @@ class SupabaseBackend implements AuctionBackendAdapter {
       .channel(`kpfs_public_broadcast_${uid}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_public_state' }, onUpdate)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, onUpdate)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, (payload) => {
+        this.syncPlayerRealtimeCache(payload);
+        onUpdate();
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, onUpdate)
       .subscribe();
 
@@ -1272,6 +1469,10 @@ class SupabaseBackend implements AuctionBackendAdapter {
       client.from('players').select('*').eq('sold_to_user_id', userId).eq('status', 'sold'),
     ]);
 
+    if (settingsRes.error) throw new Error(settingsRes.error.message);
+    if (publicRes.error) throw new Error(publicRes.error.message);
+    if (wonRes.error) throw new Error(wonRes.error.message);
+
     const stage = mapPublicStage(publicRes.data as Record<string, unknown> | null);
     let activePlayer: Player | null = null;
     if (stage.activePlayerId) {
@@ -1282,12 +1483,23 @@ class SupabaseBackend implements AuctionBackendAdapter {
         .maybeSingle();
       if (activeRow) {
         const mapped = mapPlayer(activeRow as Record<string, unknown>);
+        if (mapped.photoUrl) {
+          this.playerPhotoCache.set(mapped.id, mapped.photoUrl);
+        }
         activePlayer = {
           ...mapped,
           soldToUserId: mapped.soldToUserId === userId ? userId : null,
         };
       }
     }
+
+    const myWonPlayers = ((wonRes.data ?? []) as Record<string, unknown>[]).map((p) => {
+      const mapped = mapPlayer(p);
+      if (mapped.photoUrl) {
+        this.playerPhotoCache.set(mapped.id, mapped.photoUrl);
+      }
+      return mapped;
+    });
 
     const statusObj = (myStatusRes.data ?? {}) as Record<string, unknown>;
     return {
@@ -1300,14 +1512,14 @@ class SupabaseBackend implements AuctionBackendAdapter {
         remainingPurse: Number(statusObj.remaining_purse ?? 0),
         serverNow: String(statusObj.server_now ?? new Date().toISOString()),
       },
-      myWonPlayers: (wonRes.data ?? []).map((p) => mapPlayer(p as Record<string, unknown>)),
+      myWonPlayers,
     };
   }
 
   async fetchWheelPoolPlayers(): Promise<Player[]> {
     const { data, error } = await this.requireClient().rpc('get_wheel_pool_players');
     if (error || !Array.isArray(data)) return [];
-    return (data as Record<string, unknown>[]).map((row) => mapPlayer(row));
+    return this.hydratePlayerRows(data as Record<string, unknown>[]);
   }
 
   subscribeUser(userId: string, onUpdate: () => void): () => void {
@@ -1463,10 +1675,15 @@ class SupabaseBackend implements AuctionBackendAdapter {
       ? (payload.players as Record<string, unknown>[])
       : [];
 
+    const mappedActive = playerRow ? mapPlayer(playerRow) : null;
+    if (mappedActive?.photoUrl) {
+      this.playerPhotoCache.set(mappedActive.id, mappedActive.photoUrl);
+    }
+
     return {
       settings: mapSettings(settingsRow),
       stage: mapPublicStage(stageRow),
-      activePlayer: playerRow ? mapPlayer(playerRow) : null,
+      activePlayer: mappedActive,
       counts: {
         total: Number(countsObj.total ?? 0),
         available: Number(countsObj.available ?? 0),
@@ -1483,7 +1700,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
         remainingPurse: Number(t.remaining_purse ?? 0),
         squadCount: Number(t.squad_count ?? 0),
       })),
-      players: rawPlayers.map((p) => mapPlayer(p)),
+      players: this.hydratePlayerRows(rawPlayers),
       readiness: mapReadiness((payload.readiness ?? null) as Record<string, unknown> | null),
     };
   }

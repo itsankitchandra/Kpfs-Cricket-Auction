@@ -32,6 +32,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const current = await auctionBackend.getSessionProfile();
       setProfile(current);
+    } catch {
+      // Keep UI responsive if transient network error interrupts auth bootstrap
     } finally {
       setLoading(false);
     }
@@ -42,7 +44,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!supabase) return undefined;
 
     const { data } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_IN' || event === 'USER_UPDATED' || event === 'SIGNED_OUT') {
+      if (event === 'SIGNED_OUT') {
+        setProfile(null);
+        setLoading(false);
+        return;
+      }
+      if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
         void refreshProfile();
       }
     });

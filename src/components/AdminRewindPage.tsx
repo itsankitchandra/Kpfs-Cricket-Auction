@@ -533,6 +533,7 @@ export const AdminRewindPage: React.FC<AdminRewindPageProps> = ({
                         {owner ? (
                           <div className="flex items-center gap-2">
                             <span
+                              data-keep-dark="true"
                               className="inline-flex h-6 w-6 items-center justify-center rounded-md font-display text-[10px] font-extrabold text-white"
                               style={{ backgroundColor: owner.teamColor }}
                             >

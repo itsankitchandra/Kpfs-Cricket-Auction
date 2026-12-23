@@ -420,6 +420,7 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
                         </div>
                       </div>
                       <span
+                        data-keep-dark="true"
                         className="shrink-0 rounded-lg px-2 py-1 font-display text-xs font-extrabold text-white"
                         style={{ backgroundColor: highestBidder.teamColor }}
                       >

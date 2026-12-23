@@ -12,23 +12,36 @@ interface InvitePlayersBody {
   players: InvitePlayerInput[];
 }
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function buildPlayerInviteHtml(params: {
   eventName: string;
   playerName: string;
   registerLink: string;
   portalHomeLink: string;
 }) {
+  const safeEventName = escapeHtml(params.eventName);
+  const safePlayerName = escapeHtml(params.playerName);
+  const safeRegisterLink = escapeHtml(params.registerLink);
+  const safePortalHome = escapeHtml(params.portalHomeLink);
   return `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:540px;margin:0 auto;padding:28px;border:1px solid #e5e7eb;border-radius:18px;background:#ffffff;color:#111827">
-    <h2 style="margin:0 0 8px;font-size:22px;color:#111827">${params.eventName}</h2>
+    <h2 style="margin:0 0 8px;font-size:22px;color:#111827">${safeEventName}</h2>
     <p style="margin:0 0 18px;color:#4b5563;font-size:14px;line-height:1.6">
-      Hi <strong>${params.playerName}</strong>, you are invited to register as a Player in <strong>${params.eventName}</strong>!
+      Hi <strong>${safePlayerName}</strong>, you are invited to register as a Player in <strong>${safeEventName}</strong>!
     </p>
     <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px;margin-bottom:20px;font-size:13px;line-height:1.7">
-      <div><strong>Tournament:</strong> ${params.eventName}</div>
-      <div><strong>Registration Portal:</strong> <a href="${params.registerLink}">${params.portalHomeLink}/player-registration</a></div>
+      <div><strong>Tournament:</strong> ${safeEventName}</div>
+      <div><strong>Registration Portal:</strong> <a href="${safeRegisterLink}">${safePortalHome}/player-registration</a></div>
     </div>
     <p style="margin:0 0 18px">
-      <a href="${params.registerLink}" style="display:inline-block;background:#3851A1;color:#ffffff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px">
+      <a href="${safeRegisterLink}" style="display:inline-block;background:#3851A1;color:#ffffff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px">
         Open Player Registration Portal
       </a>
     </p>

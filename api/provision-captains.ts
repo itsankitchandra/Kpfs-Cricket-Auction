@@ -35,6 +35,15 @@ function makeTeamCode(name: string): string {
   return cleaned.slice(0, 4) || 'CAPT';
 }
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function buildInviteHtml(params: {
   eventName: string;
   captainName: string;
@@ -44,18 +53,25 @@ function buildInviteHtml(params: {
   actionLink: string;
   portalLink: string;
 }) {
+  const safeEventName = escapeHtml(params.eventName);
+  const safeCaptainName = escapeHtml(params.captainName);
+  const safeTeamName = escapeHtml(params.teamName);
+  const safeUsername = escapeHtml(params.username);
+  const safePassword = escapeHtml(params.password);
+  const safeActionLink = escapeHtml(params.actionLink);
+  const safePortalLink = escapeHtml(params.portalLink);
   return `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:540px;margin:0 auto;padding:28px;border:1px solid #e5e7eb;border-radius:18px;background:#ffffff;color:#111827">
-    <h2 style="margin:0 0 8px;font-size:22px;color:#111827">${params.eventName}</h2>
+    <h2 style="margin:0 0 8px;font-size:22px;color:#111827">${safeEventName}</h2>
     <p style="margin:0 0 18px;color:#4b5563;font-size:14px;line-height:1.6">
-      Hi <strong>${params.captainName}</strong>, you are invited as Captain for <strong>${params.teamName}</strong>.
+      Hi <strong>${safeCaptainName}</strong>, you are invited as Captain for <strong>${safeTeamName}</strong>.
     </p>
     <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px;margin-bottom:20px;font-size:13px;line-height:1.7">
-      <div><strong>Username:</strong> <code>${params.username}</code></div>
-      <div><strong>Password:</strong> <code>${params.password}</code></div>
-      <div><strong>Portal URL:</strong> <a href="${params.portalLink}">${params.portalLink}</a></div>
+      <div><strong>Username:</strong> <code>${safeUsername}</code></div>
+      <div><strong>Password:</strong> <code>${safePassword}</code></div>
+      <div><strong>Portal URL:</strong> <a href="${safePortalLink}">${safePortalLink}</a></div>
     </div>
     <p style="margin:0 0 18px">
-      <a href="${params.actionLink}" style="display:inline-block;background:#3851A1;color:#ffffff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px">
+      <a href="${safeActionLink}" style="display:inline-block;background:#3851A1;color:#ffffff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px">
         Open Captain Portal &amp; Join Lobby
       </a>
     </p>
