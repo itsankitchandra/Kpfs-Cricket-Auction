@@ -46,6 +46,7 @@ export const PlayerRegisterPage: React.FC = () => {
   const [photoUrl, setPhotoUrl] = useState('');
   const [rawPhotoSrc, setRawPhotoSrc] = useState<string | null>(null);
   const [cropModalOpen, setCropModalOpen] = useState(false);
+  const [photoError, setPhotoError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submittedName, setSubmittedName] = useState<string | null>(null);
   const [showWelcome, setShowWelcome] = useState(true);
@@ -91,7 +92,13 @@ export const PlayerRegisterPage: React.FC = () => {
       showToast('Please enter a valid email address.', 'warning');
       return;
     }
+    if (!photoUrl.trim()) {
+      setPhotoError(true);
+      showToast('Profile Photo is required — please upload and align your photo.', 'warning');
+      return;
+    }
 
+    setPhotoError(false);
     setSubmitting(true);
     try {
       await auctionBackend.registerPublicPlayer({
@@ -107,7 +114,7 @@ export const PlayerRegisterPage: React.FC = () => {
         wickets: 0,
         strikeRate: 0,
         economy: 0,
-        photoUrl: photoUrl.trim() || undefined,
+        photoUrl: photoUrl.trim(),
       });
       setSubmittedName(name.trim());
       setName('');
@@ -115,6 +122,7 @@ export const PlayerRegisterPage: React.FC = () => {
       setPhone('');
       setPhotoUrl('');
       setRawPhotoSrc(null);
+      setPhotoError(false);
       showToast('Registration submitted for Admin approval!', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Registration failed.', 'error');
@@ -374,13 +382,24 @@ export const PlayerRegisterPage: React.FC = () => {
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                        Profile Photo
+                        Profile Photo *
                       </label>
-                      <label className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#0DC0E8]/45 bg-[#0DC0E8]/15 px-4 py-2.5 text-xs font-extrabold uppercase text-[#0DC0E8] hover:bg-[#0DC0E8]/25">
+                      <label
+                        className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-extrabold uppercase transition ${
+                          photoError && !photoUrl
+                            ? 'border-rose-500/75 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+                            : 'border-[#0DC0E8]/45 bg-[#0DC0E8]/15 text-[#0DC0E8] hover:bg-[#0DC0E8]/25'
+                        }`}
+                      >
                         <Upload className="h-4 w-4" />
                         Upload
                         <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
                       </label>
+                      {photoError && !photoUrl && (
+                        <p className="mt-1 text-[11px] font-semibold text-rose-400">
+                          Please upload your profile photo to submit.
+                        </p>
+                      )}
                     </div>
 
                     {photoUrl && (
@@ -448,6 +467,7 @@ export const PlayerRegisterPage: React.FC = () => {
         onCancel={() => setCropModalOpen(false)}
         onConfirm={(croppedDataUrl) => {
           setPhotoUrl(croppedDataUrl);
+          setPhotoError(false);
           setCropModalOpen(false);
           showToast('Profile photo cropped & set!', 'success');
         }}

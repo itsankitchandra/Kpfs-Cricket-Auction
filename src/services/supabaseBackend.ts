@@ -1186,6 +1186,9 @@ class SupabaseBackend implements AuctionBackendAdapter {
   }
 
   async registerPublicPlayer(input: PublicPlayerRegistrationInput): Promise<void> {
+    if (!input.photoUrl || !input.photoUrl.trim()) {
+      throw new Error('Profile photo is required to complete player registration.');
+    }
     const client = this.requireClient();
     const baseArgs = {
       p_name: input.name,
