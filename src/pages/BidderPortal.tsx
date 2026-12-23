@@ -66,6 +66,15 @@ export const BidderPortal: React.FC = () => {
   const limitPopupShownKeyRef = useRef<string>('');
   const lastAutoOpenedSpinIdRef = useRef<string | null>(null);
   const inFlightRef = useRef<boolean>(false);
+  const wheelPoolSigRef = useRef<string>('');
+
+  const updateWheelPlayersIfChanged = useCallback((nextPool: Player[]) => {
+    const nextSig = nextPool.map((p) => `${p.id}:${p.status}:${p.name}:${p.role}`).join('|');
+    if (nextSig !== wheelPoolSigRef.current) {
+      wheelPoolSigRef.current = nextSig;
+      setWheelPlayers(nextPool);
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     if (!profile || inFlightRef.current) return;
@@ -78,11 +87,11 @@ export const BidderPortal: React.FC = () => {
       ]);
       setSnapshot(data);
       if (ready) setReadiness(ready);
-      if (wheelPool) setWheelPlayers(wheelPool);
+      if (wheelPool) updateWheelPlayersIfChanged(wheelPool);
     } finally {
       inFlightRef.current = false;
     }
-  }, [profile]);
+  }, [profile, updateWheelPlayersIfChanged]);
 
   const needWheelPoolRef = useRef<boolean>(true);
   needWheelPoolRef.current =
@@ -109,7 +118,11 @@ export const BidderPortal: React.FC = () => {
         auctionBackend.fetchUserSnapshot(profile.id).then(setSnapshot),
       ];
       if (needWheelPoolRef.current) {
-        tasks.push(auctionBackend.fetchWheelPoolPlayers().then(setWheelPlayers));
+        tasks.push(
+          auctionBackend.fetchWheelPoolPlayers().then((pool) => {
+            updateWheelPlayersIfChanged(pool);
+          })
+        );
       }
       void Promise.all(tasks)
         .catch(() => {})
@@ -128,7 +141,7 @@ export const BidderPortal: React.FC = () => {
       window.clearInterval(liveInterval);
       window.clearInterval(hbInterval);
     };
-  }, [profile, refresh]);
+  }, [profile, refresh, updateWheelPlayersIfChanged]);
 
   // Return Captains to default Waiting/Roulette screen right after SOLD / UNSOLD verdict,
   // and always re-open wheel overlay when Roulette Handler spins.

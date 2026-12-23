@@ -22,7 +22,7 @@ import { PlayerAvatar } from './PlayerAvatar';
 export const ROULETTE_SPIN_DURATION_MS = 3400;
 export const ROULETTE_POP_REVEAL_HOLD_MS = 1800;
 const FUN_LAND_HOLD_MS = 1400;
-const IDLE_DEG_PER_SEC = 10;
+const IDLE_DEG_PER_SEC = 14;
 const BG_CONT_DEG_PER_SEC = 42;
 const DEFAULT_S0 = 2.65;
 const TRACK_RADIUS = 183;
@@ -239,8 +239,9 @@ WheelSlices.displayName = 'WheelSlices';
 
 interface CasinoRouletteWheelDiscProps {
   slots: RouletteSlotItem[];
-  rotorRef?: React.Ref<SVGGElement>;
-  ballRef?: React.Ref<SVGGElement>;
+  rotorRef?: React.Ref<HTMLDivElement>;
+  ballRef?: React.Ref<HTMLDivElement>;
+  ballTranslateRef?: React.Ref<SVGGElement>;
   winnerIndex: number;
   highlightWinner: boolean;
   sizeClass?: string;
@@ -250,6 +251,7 @@ export const CasinoRouletteWheelDisc: React.FC<CasinoRouletteWheelDiscProps> = (
   slots,
   rotorRef,
   ballRef,
+  ballTranslateRef,
   winnerIndex,
   highlightWinner,
   sizeClass = 'w-[340px] h-[340px] sm:w-[440px] sm:h-[440px] lg:w-[490px] lg:h-[490px]',
@@ -272,58 +274,77 @@ export const CasinoRouletteWheelDisc: React.FC<CasinoRouletteWheelDiscProps> = (
         />
       </div>
 
-      {/* Unboxed Direct Circular Casino Wheel */}
+      {/* Unboxed Direct Circular Casino Wheel (GPU-composited rotor & ball layers) */}
       <div className="relative h-full w-full rounded-full border-[7px] border-amber-500/55 bg-gradient-to-br from-slate-900 via-[#090D16] to-slate-950 p-2.5 shadow-[0_24px_80px_rgba(0,0,0,0.65),inset_0_0_28px_rgba(245,158,11,0.28)]">
-        <svg viewBox="0 0 400 400" className="h-full w-full overflow-visible">
-          <circle cx="200" cy="200" r="196" fill="#070B14" stroke="#F59E0B" strokeWidth="2.5" strokeOpacity="0.65" />
-          <circle cx="200" cy="200" r="184" fill="none" stroke="#94A3B8" strokeWidth="1" strokeOpacity="0.22" />
+        <div className="relative h-full w-full">
+          {/* Layer 1: Static Outer Track & Rim */}
+          <svg viewBox="0 0 400 400" className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
+            <circle cx="200" cy="200" r="196" fill="#070B14" stroke="#F59E0B" strokeWidth="2.5" strokeOpacity="0.65" />
+            <circle cx="200" cy="200" r="184" fill="none" stroke="#94A3B8" strokeWidth="1" strokeOpacity="0.22" />
+          </svg>
 
-          {/* Rotating Black & Red Pockets (exclusively driven by direct SVG DOM ref so React re-renders never reset frames) */}
-          <g ref={rotorRef}>
-            <WheelSlices slots={safeSlots} winnerIndex={winnerIndex} highlightWinner={highlightWinner} />
-          </g>
-
-          {/* Orbiting Ivory Roulette Ball (exclusively driven by direct SVG DOM ref) */}
-          <g ref={ballRef}>
-            <circle cx="201.5" cy="202" r="6.8" fill="rgba(0,0,0,0.55)" />
-            <circle cx="200" cy="200" r="6.2" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="1.2" />
-            <circle cx="198.2" cy="198.2" r="2" fill="#FFFFFF" />
-          </g>
-
-          {/* Inner Metallic Turret & KPFS Gold Hub */}
-          <circle cx="200" cy="200" r="64" fill="#0B111E" stroke="#F59E0B" strokeWidth="3" />
-          <circle cx="200" cy="200" r="52" fill="url(#kpfsGoldTurret)" opacity="0.24" />
-          <circle cx="200" cy="200" r="44" fill="#090D16" stroke="#FBBF24" strokeWidth="1.4" strokeOpacity="0.65" />
-          <text
-            x="200"
-            y="194"
-            fill="#FBBF24"
-            fontSize="14"
-            fontWeight="900"
-            letterSpacing="0.16em"
-            textAnchor="middle"
+          {/* Layer 2: GPU-Composited Rotating Black & Red Pockets Disc */}
+          <div
+            ref={rotorRef}
+            style={{ willChange: 'transform', transformOrigin: '50% 50%' }}
+            className="pointer-events-none absolute inset-0"
           >
-            KPFS
-          </text>
-          <text
-            x="200"
-            y="211"
-            fill="#94A3B8"
-            fontSize="7.5"
-            fontWeight="700"
-            letterSpacing="0.14em"
-            textAnchor="middle"
-          >
-            ROULETTE
-          </text>
+            <svg viewBox="0 0 400 400" className="h-full w-full overflow-visible">
+              <WheelSlices slots={safeSlots} winnerIndex={winnerIndex} highlightWinner={highlightWinner} />
+            </svg>
+          </div>
 
-          <defs>
-            <radialGradient id="kpfsGoldTurret">
-              <stop offset="0%" stopColor="#FBBF24" />
-              <stop offset="100%" stopColor="#B45309" />
-            </radialGradient>
-          </defs>
-        </svg>
+          {/* Layer 3: GPU-Composited Orbiting Ivory Roulette Ball */}
+          <div
+            ref={ballRef}
+            style={{ willChange: 'transform', transformOrigin: '50% 50%' }}
+            className="pointer-events-none absolute inset-0 z-10"
+          >
+            <svg viewBox="0 0 400 400" className="h-full w-full overflow-visible">
+              <g ref={ballTranslateRef}>
+                <circle cx="201.5" cy="202" r="6.8" fill="rgba(0,0,0,0.55)" />
+                <circle cx="200" cy="200" r="6.2" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="1.2" />
+                <circle cx="198.2" cy="198.2" r="2" fill="#FFFFFF" />
+              </g>
+            </svg>
+          </div>
+
+          {/* Layer 4: Static Center Metallic Turret & KPFS Gold Hub */}
+          <svg viewBox="0 0 400 400" className="pointer-events-none absolute inset-0 z-20 h-full w-full overflow-visible">
+            <circle cx="200" cy="200" r="64" fill="#0B111E" stroke="#F59E0B" strokeWidth="3" />
+            <circle cx="200" cy="200" r="52" fill="url(#kpfsGoldTurret)" opacity="0.24" />
+            <circle cx="200" cy="200" r="44" fill="#090D16" stroke="#FBBF24" strokeWidth="1.4" strokeOpacity="0.65" />
+            <text
+              x="200"
+              y="194"
+              fill="#FBBF24"
+              fontSize="14"
+              fontWeight="900"
+              letterSpacing="0.16em"
+              textAnchor="middle"
+            >
+              KPFS
+            </text>
+            <text
+              x="200"
+              y="211"
+              fill="#94A3B8"
+              fontSize="7.5"
+              fontWeight="700"
+              letterSpacing="0.14em"
+              textAnchor="middle"
+            >
+              ROULETTE
+            </text>
+
+            <defs>
+              <radialGradient id="kpfsGoldTurret">
+                <stop offset="0%" stopColor="#FBBF24" />
+                <stop offset="100%" stopColor="#B45309" />
+              </radialGradient>
+            </defs>
+          </svg>
+        </div>
       </div>
     </div>
   );
@@ -454,9 +475,10 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
   const [instantLiveSpin, setInstantLiveSpin] = useState<RouletteLiveSpinSync | null>(null);
   const [armingSpin, setArmingSpin] = useState<RouletteArmSpinSync | null>(null);
 
-  // Direct SVG transform DOM refs for zero-React-rerender 60/120fps smooth spinning
-  const rotorRef = useRef<SVGGElement | null>(null);
-  const ballRef = useRef<SVGGElement | null>(null);
+  // Direct GPU-composited HTML transform refs for zero-CPU 60/120fps smooth spinning
+  const rotorRef = useRef<HTMLDivElement | null>(null);
+  const ballRef = useRef<HTMLDivElement | null>(null);
+  const ballTranslateRef = useRef<SVGGElement | null>(null);
   const wheelAngleRef = useRef<number>(0);
   const ballAngleRef = useRef<number>(0);
   const ballRadiusRef = useRef<number>(TRACK_RADIUS);
@@ -464,25 +486,32 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
   const applyWheelVisual = useCallback((wDeg: number, bDeg: number, bRad: number) => {
     wheelAngleRef.current = wDeg;
     ballAngleRef.current = bDeg;
-    ballRadiusRef.current = bRad;
     if (rotorRef.current) {
-      rotorRef.current.setAttribute('transform', `rotate(${wDeg} 200 200)`);
+      rotorRef.current.style.transform = `rotate(${wDeg}deg)`;
     }
     if (ballRef.current) {
-      ballRef.current.setAttribute('transform', `rotate(${bDeg} 200 200) translate(0 ${-bRad})`);
+      ballRef.current.style.transform = `rotate(${bDeg}deg)`;
+    }
+    if (ballTranslateRef.current && ballRadiusRef.current !== bRad) {
+      ballRadiusRef.current = bRad;
+      ballTranslateRef.current.setAttribute('transform', `translate(0 ${-bRad})`);
     }
   }, []);
 
   useLayoutEffect(() => {
     applyWheelVisual(wheelAngleRef.current, ballAngleRef.current, ballRadiusRef.current);
+    if (ballTranslateRef.current) {
+      ballTranslateRef.current.setAttribute('transform', `translate(0 ${-ballRadiusRef.current})`);
+    }
   }, [applyWheelVisual]);
 
-  // Accurate shared clock calibration across Operator, Projector, Admin, and Captains (/api/server-time + serverNow)
+  // Accurate shared clock calibration across Operator, Projector, Admin, and Captains (/api/server-time + initial serverNow seed)
   const clockOffsetMsRef = useRef<number>(0);
+  const apiClockCalibratedRef = useRef<boolean>(false);
   const getSyncedServerMs = useCallback(() => Date.now() + clockOffsetMsRef.current, []);
 
   useEffect(() => {
-    if (!serverNow) return;
+    if (!serverNow || apiClockCalibratedRef.current) return;
     const serverMs = new Date(serverNow).getTime();
     if (Number.isFinite(serverMs)) {
       clockOffsetMsRef.current = serverMs - Date.now();
@@ -494,6 +523,7 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
     const calibrateClock = async () => {
       let bestRtt = Infinity;
       let bestOffset = clockOffsetMsRef.current;
+      let updatedFromApi = false;
       for (let sample = 0; sample < 2; sample += 1) {
         if (cancelled) return;
         try {
@@ -508,14 +538,16 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
             if (rtt < bestRtt) {
               bestRtt = rtt;
               bestOffset = json.serverMs + rtt / 2 - t1Wall;
+              updatedFromApi = true;
             }
           }
         } catch {
           // Ignore offline calibration error
         }
       }
-      if (!cancelled && Number.isFinite(bestOffset)) {
+      if (!cancelled && updatedFromApi && Number.isFinite(bestOffset)) {
         clockOffsetMsRef.current = bestOffset;
+        apiClockCalibratedRef.current = true;
       }
     };
 
@@ -831,25 +863,19 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
     [applyWheelVisual, clearArmingState, getSyncedServerMs]
   );
 
-  // Operator idle anchor heartbeat so all viewers rest at exact same wheel degree
+  // Sync filter changes immediately without fighting idle standby rotation with stale background timers
   useEffect(() => {
     if (mode !== 'operator') return undefined;
-    const sendAnchor = () => {
-      if (phaseRef.current !== 'idle' || pointerActiveRef.current || armSpinRef.current) return;
-      auctionBackend.broadcastRoulettePreview({
-        pocketFilter,
-        roleFilter,
-        dragDeg: 0,
-        cancelArm: true,
-        idleAnchorWheel: wheelAngleRef.current,
-        idleAnchorBall: ballAngleRef.current,
-        anchorServerMs: getSyncedServerMs(),
-      });
-    };
-    sendAnchor();
-    const timer = window.setInterval(sendAnchor, 900);
-    return () => window.clearInterval(timer);
-  }, [mode, pocketFilter, roleFilter, getSyncedServerMs]);
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return undefined;
+    if (phaseRef.current !== 'idle' || pointerActiveRef.current || armSpinRef.current) return undefined;
+    auctionBackend.broadcastRoulettePreview({
+      pocketFilter,
+      roleFilter,
+      dragDeg: 0,
+      cancelArm: true,
+    });
+    return undefined;
+  }, [mode, pocketFilter, roleFilter, phase]);
 
   useEffect(() => {
     if (mode === 'operator') return undefined;
@@ -1261,32 +1287,39 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
     getSyncedServerMs,
   ]);
 
-  // Smooth 60fps ambient idle glide synced across devices via Operator's idleAnchorWheel
+  // Smooth GPU-composited continuous slow standby rotation across all screens (never stalls when Operator is offline/idle)
   useEffect(() => {
     if (phase !== 'idle') return;
     let rafId = 0;
     lastIdleFrameRef.current = performance.now();
 
     const tickIdle = (now: number) => {
-      const dt = Math.min(0.1, (now - lastIdleFrameRef.current) / 1000);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastIdleFrameRef.current) / 1000));
       lastIdleFrameRef.current = now;
 
       const remoteDragBusy = mode !== 'operator' && now < remoteDragUntilPerfRef.current;
       if (!pointerActiveRef.current && !remoteDragBusy && !armSpinRef.current) {
         let nextWheel = (wheelAngleRef.current + IDLE_DEG_PER_SEC * dt) % 360;
-        let nextBall = (ballAngleRef.current - IDLE_DEG_PER_SEC * 1.6 * dt) % 360;
+        let nextBall = (ballAngleRef.current - IDLE_DEG_PER_SEC * 1.45 * dt) % 360;
 
+        // Only apply gentle catch-up if Operator explicitly sent a post-drag anchor (< 2s fresh), then clear
         if (mode !== 'operator' && remoteIdleAnchorRef.current) {
           const anchor = remoteIdleAnchorRef.current;
-          const elapsedSec = Math.max(0, (getSyncedServerMs() - anchor.serverMs) / 1000);
-          if (elapsedSec < 4.5) {
+          const elapsedSec = (getSyncedServerMs() - anchor.serverMs) / 1000;
+          if (elapsedSec >= 0 && elapsedSec < 1.8) {
             const targetWheel = (anchor.wheel + IDLE_DEG_PER_SEC * elapsedSec) % 360;
-            const targetBall = (anchor.ball - IDLE_DEG_PER_SEC * 1.6 * elapsedSec) % 360;
+            const targetBall = (anchor.ball - IDLE_DEG_PER_SEC * 1.45 * elapsedSec) % 360;
             const wheelGap = shortestAngleDiffDeg(targetWheel, nextWheel);
             const ballGap = shortestAngleDiffDeg(targetBall, nextBall);
-            const blend = Math.min(1, dt * 8);
-            nextWheel = (nextWheel + wheelGap * blend + 360) % 360;
-            nextBall = (nextBall + ballGap * blend + 360) % 360;
+            if (Math.abs(wheelGap) < 0.8 && Math.abs(ballGap) < 0.8) {
+              remoteIdleAnchorRef.current = null;
+            } else {
+              const blend = Math.min(1, dt * 6);
+              nextWheel = (nextWheel + wheelGap * blend + 360) % 360;
+              nextBall = (nextBall + ballGap * blend + 360) % 360;
+            }
+          } else {
+            remoteIdleAnchorRef.current = null;
           }
         }
 
@@ -1443,7 +1476,7 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
           animate={
             phase === 'landed' && !funSpinActive
               ? { scale: 0.94, opacity: 0.45, filter: 'blur(2px)' }
-              : { scale: isDraggingWheel ? 1.02 : 1, opacity: 1, filter: 'blur(0px)' }
+              : { scale: isDraggingWheel ? 1.02 : 1, opacity: 1 }
           }
           transition={{ duration: 0.3 }}
           className={`flex items-center justify-center ${
@@ -1454,6 +1487,7 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
             slots={slots}
             rotorRef={rotorRef}
             ballRef={ballRef}
+            ballTranslateRef={ballTranslateRef}
             winnerIndex={funSpinActive ? funWinnerIdx : winnerIndex}
             highlightWinner={phase !== 'idle' && !isArmingActive}
             sizeClass={
