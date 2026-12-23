@@ -163,7 +163,9 @@ export interface AuctionBackendAdapter {
   markVerdictNow(verdict: 'sold' | 'unsold'): Promise<void>;
   addPlayer(player: Omit<Player, 'id' | 'status'>): Promise<void>;
   updatePlayer(playerId: string, updates: Partial<Player>): Promise<void>;
+  bulkUpdatePlayers(playerIds: string[], updates: Partial<Player>): Promise<void>;
   deletePlayer(playerId: string): Promise<void>;
+  bulkDeletePlayers(playerIds: string[], soldPlayerIds?: string[]): Promise<void>;
   bulkImportPlayers(players: Omit<Player, 'id' | 'status'>[]): Promise<void>;
   reAuctionUnsold(playerIds?: string[]): Promise<void>;
   createBidderAccount(input: CreateBidderInput): Promise<void>;
@@ -172,6 +174,7 @@ export interface AuctionBackendAdapter {
     players: { name: string; email: string; role?: string; tier?: string }[]
   ): Promise<InvitedPlayerResult[]>;
   approvePlayerRegistration(regId: string): Promise<string>;
+  approveSelectedPlayerRegistrations(regIds: string[]): Promise<number>;
   approveAllPlayerRegistrations(): Promise<number>;
   rejectPlayerRegistration(regId: string): Promise<void>;
   deletePlayerRegistrations(regIds: string[]): Promise<void>;

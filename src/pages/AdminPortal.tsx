@@ -54,6 +54,9 @@ export const AdminPortal: React.FC = () => {
   const refreshInFlightRef = useRef(false);
   const queuedRefreshRef = useRef(false);
   const liveInFlightRef = useRef(false);
+  const activeTabRef = useRef<AdminTab>(activeTab);
+  activeTabRef.current = activeTab;
+  const realtimeSyncTimerRef = useRef<number | null>(null);
 
   const refresh = useCallback(async () => {
     if (refreshInFlightRef.current) {
@@ -84,6 +87,21 @@ export const AdminPortal: React.FC = () => {
       const tick = await auctionBackend.fetchAdminLiveFeed();
       setSnapshot((prev) => {
         if (!prev) return prev;
+        const s0 = prev.stage;
+        const s1 = tick.stage;
+        const stageSame =
+          s0.activePlayerId === s1.activePlayerId &&
+          s0.status === s1.status &&
+          s0.currentBid === s1.currentBid &&
+          s0.bidCount === s1.bidCount &&
+          s0.highestBidderId === s1.highestBidderId &&
+          s0.rouletteOpen === s1.rouletteOpen &&
+          s0.rouletteSpinId === s1.rouletteSpinId;
+        const bidsSame =
+          prev.bids.length === tick.bids.length &&
+          prev.bids[0]?.id === tick.bids[0]?.id &&
+          prev.bids[0]?.amount === tick.bids[0]?.amount;
+        if (stageSame && bidsSame) return prev;
         return {
           ...prev,
           stage: tick.stage,
@@ -100,11 +118,22 @@ export const AdminPortal: React.FC = () => {
   useEffect(() => {
     if (!profile || !profile.approved || profile.role !== 'admin') return undefined;
     void refresh();
-    const unsub = auctionBackend.subscribeAdmin(
-      () => {
-        void refreshLiveFeed();
+
+    const scheduleRealtimeRefresh = () => {
+      if (realtimeSyncTimerRef.current !== null) {
+        window.clearTimeout(realtimeSyncTimerRef.current);
+      }
+      realtimeSyncTimerRef.current = window.setTimeout(() => {
+        realtimeSyncTimerRef.current = null;
+        if (activeTabRef.current === 'stage') {
+          void refreshLiveFeed();
+        }
         void refresh();
-      },
+      }, 160);
+    };
+
+    const unsub = auctionBackend.subscribeAdmin(
+      scheduleRealtimeRefresh,
       {
         onBidInsert: (bid) => {
           setSnapshot((prev) => {
@@ -137,18 +166,32 @@ export const AdminPortal: React.FC = () => {
       setRealtimeOnlineIds(ids);
     });
     const liveInterval = window.setInterval(() => {
-      void refreshLiveFeed();
+      if (activeTabRef.current === 'stage') {
+        void refreshLiveFeed();
+      }
     }, 500);
     const fullInterval = window.setInterval(() => {
-      void refresh();
-    }, 1500);
+      if (activeTabRef.current === 'stage' || !refreshInFlightRef.current) {
+        void refresh();
+      }
+    }, 2000);
     return () => {
+      if (realtimeSyncTimerRef.current !== null) {
+        window.clearTimeout(realtimeSyncTimerRef.current);
+        realtimeSyncTimerRef.current = null;
+      }
       unsub();
       unsubPresence();
       window.clearInterval(liveInterval);
       window.clearInterval(fullInterval);
     };
   }, [profile, refresh, refreshLiveFeed]);
+
+  useEffect(() => {
+    if (activeTab === 'stage' && profile?.role === 'admin') {
+      void refreshLiveFeed();
+    }
+  }, [activeTab, profile?.role, refreshLiveFeed]);
 
   // Auto-return stage & projector back to centered Roulette Wheel ~3.1s after SOLD / UNSOLD verdict
   useEffect(() => {

@@ -789,7 +789,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
     if (error) throw new Error(error.message);
   }
 
-  async updatePlayer(playerId: string, updates: Partial<Player>): Promise<void> {
+  private buildPlayerUpdatePayload(updates: Partial<Player>): Record<string, unknown> {
     const payload: Record<string, unknown> = {};
     if (updates.name !== undefined) payload.name = updates.name;
     if (updates.role !== undefined) payload.role = updates.role;
@@ -806,6 +806,11 @@ class SupabaseBackend implements AuctionBackendAdapter {
       payload.strike_rate = updates.stats.strikeRate;
       payload.economy = updates.stats.economy;
     }
+    return payload;
+  }
+
+  async updatePlayer(playerId: string, updates: Partial<Player>): Promise<void> {
+    const payload = this.buildPlayerUpdatePayload(updates);
     const client = this.requireClient();
     const { error } = await client.from('players').update(payload).eq('id', playerId);
     if (error && /category/i.test(error.message) && 'category' in payload) {
@@ -821,6 +826,28 @@ class SupabaseBackend implements AuctionBackendAdapter {
     }
   }
 
+  async bulkUpdatePlayers(playerIds: string[], updates: Partial<Player>): Promise<void> {
+    if (playerIds.length === 0) return;
+    const payload = this.buildPlayerUpdatePayload(updates);
+    if (Object.keys(payload).length === 0) return;
+    const client = this.requireClient();
+    const { error } = await client.from('players').update(payload).in('id', playerIds);
+    if (error && /category/i.test(error.message) && 'category' in payload) {
+      delete payload.category;
+      if (Object.keys(payload).length === 0) return;
+      const { error: retryErr } = await client.from('players').update(payload).in('id', playerIds);
+      if (retryErr) throw new Error(retryErr.message);
+    } else if (error) {
+      throw new Error(error.message);
+    }
+    if (updates.photoUrl !== undefined) {
+      for (const pid of playerIds) {
+        this.playerPhotoCache.set(pid, updates.photoUrl || null);
+        this.playerPhotoBytesCache.delete(pid);
+      }
+    }
+  }
+
   async deletePlayer(playerId: string): Promise<void> {
     const client = this.requireClient();
     await client.rpc('admin_revert_sold_player', { p_player_id: playerId });
@@ -828,6 +855,20 @@ class SupabaseBackend implements AuctionBackendAdapter {
     if (error) throw new Error(error.message);
     this.playerPhotoCache.delete(playerId);
     this.playerPhotoBytesCache.delete(playerId);
+  }
+
+  async bulkDeletePlayers(playerIds: string[], soldPlayerIds: string[] = []): Promise<void> {
+    if (playerIds.length === 0) return;
+    const client = this.requireClient();
+    for (const soldId of soldPlayerIds) {
+      await client.rpc('admin_revert_sold_player', { p_player_id: soldId });
+    }
+    const { error } = await client.from('players').delete().in('id', playerIds);
+    if (error) throw new Error(error.message);
+    for (const pid of playerIds) {
+      this.playerPhotoCache.delete(pid);
+      this.playerPhotoBytesCache.delete(pid);
+    }
   }
 
   async bulkImportPlayers(players: Omit<Player, 'id' | 'status'>[]): Promise<void> {
@@ -959,6 +1000,30 @@ class SupabaseBackend implements AuctionBackendAdapter {
     return json.players;
   }
 
+  private transferApprovedPhotos(pairs: unknown): void {
+    if (!Array.isArray(pairs)) return;
+    for (const item of pairs) {
+      if (!item || typeof item !== 'object') continue;
+      const regId = String((item as Record<string, unknown>).reg_id ?? '');
+      const playerId = String((item as Record<string, unknown>).player_id ?? '');
+      if (regId && playerId && this.regPhotoCache.has(regId)) {
+        this.playerPhotoCache.set(playerId, this.regPhotoCache.get(regId) ?? null);
+        this.playerPhotoBytesCache.delete(playerId);
+      }
+    }
+  }
+
+  private async runBatchApproval(regIds: string[] | null): Promise<number> {
+    if (regIds !== null && regIds.length === 0) return 0;
+    const { data, error } = await this.requireClient().rpc('admin_approve_player_registrations_batch', {
+      p_reg_ids: regIds,
+    });
+    if (error) throw new Error(error.message);
+    const payload = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+    this.transferApprovedPhotos(payload.pairs);
+    return Number(payload.count ?? 0);
+  }
+
   async approvePlayerRegistration(regId: string): Promise<string> {
     const { data, error } = await this.requireClient().rpc('admin_approve_player_registration', {
       p_reg_id: regId,
@@ -967,14 +1032,17 @@ class SupabaseBackend implements AuctionBackendAdapter {
     const playerId = String(data ?? '');
     if (playerId && this.regPhotoCache.has(regId)) {
       this.playerPhotoCache.set(playerId, this.regPhotoCache.get(regId) ?? null);
+      this.playerPhotoBytesCache.delete(playerId);
     }
     return playerId;
   }
 
+  async approveSelectedPlayerRegistrations(regIds: string[]): Promise<number> {
+    return this.runBatchApproval(regIds);
+  }
+
   async approveAllPlayerRegistrations(): Promise<number> {
-    const { data, error } = await this.requireClient().rpc('admin_approve_all_player_registrations');
-    if (error) throw new Error(error.message);
-    return Number(data ?? 0);
+    return this.runBatchApproval(null);
   }
 
   async rejectPlayerRegistration(regId: string): Promise<void> {

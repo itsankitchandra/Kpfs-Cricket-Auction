@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -13,7 +13,14 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { AdminSnapshot, Player, PlayerCategory, PlayerRole, PlayerStatus } from '../../types/auction';
+import {
+  AdminSnapshot,
+  Player,
+  PlayerCategory,
+  PlayerRegistration,
+  PlayerRole,
+  PlayerStatus,
+} from '../../types/auction';
 import { auctionBackend } from '../../services/backend';
 import { useToast } from '../../context/ToastContext';
 import { PlayerAvatar } from '../../components/PlayerAvatar';
@@ -29,6 +36,215 @@ interface AdminPlayersTabProps {
 }
 
 const ROLES: PlayerRole[] = ['Batter', 'Bowler', 'All-Rounder', 'Wicketkeeper', 'None of This'];
+
+interface RegistrationQueueCardProps {
+  reg: PlayerRegistration;
+  isSelected: boolean;
+  approving: boolean;
+  busy: boolean;
+  auctionName: string;
+  onToggleSelect: (id: string) => void;
+  onApprove: (reg: PlayerRegistration) => void;
+  onReject: (reg: PlayerRegistration) => void;
+  onDelete: (regId: string) => void;
+}
+
+const RegistrationQueueCard = memo<RegistrationQueueCardProps>(
+  ({
+    reg,
+    isSelected,
+    approving,
+    busy,
+    auctionName,
+    onToggleSelect,
+    onApprove,
+    onReject,
+    onDelete,
+  }) => (
+    <div
+      className={`flex items-center justify-between gap-2.5 rounded-xl border p-3 transition ${
+        isSelected ? 'border-[#0DC0E8] bg-[#0DC0E8]/10' : 'border-white/10 bg-white/[0.03]'
+      }`}
+    >
+      <div className="flex items-center gap-2.5 min-w-0">
+        <input
+          type="checkbox"
+          checked={isSelected}
+          onChange={() => onToggleSelect(reg.id)}
+          aria-label={`Select ${reg.name}`}
+          className="h-4 w-4 shrink-0 cursor-pointer accent-[#0DC0E8]"
+        />
+        <PlayerAvatar
+          player={{
+            name: reg.name,
+            role: reg.role,
+            photoUrl: reg.photoUrl ?? undefined,
+          }}
+          size="sm"
+        />
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-xs font-extrabold text-white">{reg.name}</span>
+            <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-300">
+              {reg.source === 'invite' ? 'Invited' : 'Portal'}
+            </span>
+          </div>
+          <div className="truncate text-[11px] text-slate-400">
+            {reg.email || 'No email'} {reg.phone ? `• ${reg.phone}` : ''}
+          </div>
+          <div className="text-[10px] text-[#0DC0E8] font-semibold">
+            {reg.role} • {reg.tier}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5 shrink-0">
+        {reg.status === 'pending' ? (
+          <>
+            <button
+              type="button"
+              disabled={approving || busy}
+              onClick={() => onApprove(reg)}
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[10px] font-extrabold uppercase text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              title={`Approve & Enter into ${auctionName}`}
+            >
+              <Check className="h-3 w-3" />
+              {approving ? '...' : 'Enter'}
+            </button>
+            <button
+              type="button"
+              disabled={approving || busy}
+              onClick={() => onReject(reg)}
+              className="rounded-lg border border-white/15 p-1.5 text-slate-400 hover:border-rose-400/40 hover:text-rose-300 disabled:opacity-50"
+              title="Reject"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </>
+        ) : (
+          <span
+            className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase ${
+              reg.status === 'approved'
+                ? 'bg-emerald-500/20 text-emerald-300'
+                : 'bg-rose-500/20 text-rose-300'
+            }`}
+          >
+            {reg.status === 'approved' ? 'Entered' : 'Rejected'}
+          </span>
+        )}
+        <button
+          type="button"
+          disabled={busy || approving}
+          onClick={() => onDelete(reg.id)}
+          className="rounded-lg border border-rose-500/25 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/25 disabled:opacity-50"
+          title={`Delete ${reg.name}`}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  )
+);
+
+interface PlayerPoolRowProps {
+  player: Player;
+  winnerTeamName?: string;
+  isSelected: boolean;
+  currencyLabel: string;
+  onToggleSelect: (id: string) => void;
+  onEdit: (player: Player) => void;
+  onDelete: (id: string) => void;
+}
+
+const PlayerPoolRow = memo<PlayerPoolRowProps>(
+  ({
+    player: p,
+    winnerTeamName,
+    isSelected,
+    currencyLabel,
+    onToggleSelect,
+    onEdit,
+    onDelete,
+  }) => (
+    <tr
+      className={
+        isSelected ? 'bg-[#0DC0E8]/[0.08] hover:bg-[#0DC0E8]/[0.12]' : 'hover:bg-white/[0.03]'
+      }
+    >
+      <td className="py-2.5 pl-4 pr-2">
+        <input
+          type="checkbox"
+          checked={isSelected}
+          onChange={() => onToggleSelect(p.id)}
+          aria-label={`Select ${p.name}`}
+          className="h-4 w-4 cursor-pointer rounded border-white/25 accent-[#0DC0E8]"
+        />
+      </td>
+      <td className="py-2.5 px-3">
+        <div className="flex items-center gap-3">
+          <PlayerAvatar player={p} size="sm" />
+          <div className="font-bold text-white">{p.name}</div>
+        </div>
+      </td>
+      <td className="py-2.5 px-3">
+        <span
+          className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${ROLE_META[p.role].badgeClass}`}
+        >
+          {p.role}
+        </span>{' '}
+        <span
+          className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
+            p.category === 'Girls'
+              ? 'bg-fuchsia-500/15 text-fuchsia-300'
+              : 'bg-[#0DC0E8]/15 text-[#0DC0E8]'
+          }`}
+        >
+          {p.category === 'Girls' ? 'Girls' : 'Boys'}
+        </span>{' '}
+        <span className="rounded bg-white/5 px-2 py-0.5 text-[11px] text-slate-300">{p.tier}</span>
+      </td>
+      <td className="py-2.5 px-3 font-display text-lg font-bold text-amber-300 tabular-nums-strict">
+        {formatCurrency(p.basePrice, currencyLabel)}
+      </td>
+      <td className="py-2.5 px-3">
+        {p.status === 'sold' ? (
+          <div className="text-xs">
+            <span className="font-bold text-emerald-300">
+              {formatCurrency(p.soldPrice ?? 0, currencyLabel)}
+            </span>{' '}
+            <span className="text-slate-400">→ {winnerTeamName || 'Sold'}</span>
+          </div>
+        ) : p.status === 'unsold' ? (
+          <span className="rounded-full bg-red-500/15 border border-red-500/30 px-2.5 py-0.5 text-[11px] font-bold uppercase text-red-300">
+            Unsold
+          </span>
+        ) : (
+          <span className="rounded-full bg-[#0DC0E8]/15 border border-[#0DC0E8]/30 px-2.5 py-0.5 text-[11px] font-bold uppercase text-[#0DC0E8]">
+            Available
+          </span>
+        )}
+      </td>
+      <td className="py-2.5 px-4 text-right">
+        <div className="inline-flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onEdit(p)}
+            className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:text-white"
+          >
+            <Edit3 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onDelete(p.id)}
+            className="rounded-lg border border-rose-500/25 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/25"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </td>
+    </tr>
+  )
+);
 
 export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   snapshot,
@@ -65,17 +281,22 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   }, [registrations, selectedRegIds]);
 
   const selectedRegSet = useMemo(() => new Set(validSelectedRegIds), [validSelectedRegIds]);
+  const regMap = useMemo(() => new Map(registrations.map((r) => [r.id, r])), [registrations]);
+  const selectedPendingRegIds = useMemo(
+    () => validSelectedRegIds.filter((id) => regMap.get(id)?.status === 'pending'),
+    [validSelectedRegIds, regMap]
+  );
   const allVisibleRegsSelected =
     visibleRegs.length > 0 && visibleRegs.every((r) => selectedRegSet.has(r.id));
 
-  const toggleSelectReg = (id: string) => {
+  const toggleSelectReg = useCallback((id: string) => {
     setRegBulkDeleteConfirm(false);
     setSelectedRegIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
-  };
+  }, []);
 
-  const toggleSelectAllVisibleRegs = () => {
+  const toggleSelectAllVisibleRegs = useCallback(() => {
     setRegBulkDeleteConfirm(false);
     if (allVisibleRegsSelected) {
       const vis = new Set(visibleRegs.map((r) => r.id));
@@ -85,23 +306,104 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
       for (const r of visibleRegs) merged.add(r.id);
       setSelectedRegIds(Array.from(merged));
     }
-  };
+  }, [allVisibleRegsSelected, visibleRegs, validSelectedRegIds]);
 
-  const handleDeleteRegistrations = async (ids: string[]) => {
-    if (ids.length === 0) return;
-    setRegBulkBusy(true);
-    try {
-      await auctionBackend.deletePlayerRegistrations(ids);
-      await onRefresh();
-      setSelectedRegIds((prev) => prev.filter((id) => !ids.includes(id)));
+  const handleApproveSelected = useCallback(
+    async (targetIds: string[]) => {
+      if (targetIds.length === 0 || approvingAll || regBulkBusy) return;
+      setApprovingAll(true);
       setRegBulkDeleteConfirm(false);
-      showToast(`Deleted ${ids.length} player registration(s).`, 'success');
+      try {
+        const count = await auctionBackend.approveSelectedPlayerRegistrations(targetIds);
+        const approvedSet = new Set(targetIds);
+        setSelectedRegIds((prev) => prev.filter((id) => !approvedSet.has(id)));
+        await onRefresh();
+        showToast(
+          `Entered ${count} selected player(s) into ${settings.auctionName}!`,
+          'success'
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Batch approval failed.', 'error');
+      } finally {
+        setApprovingAll(false);
+      }
+    },
+    [approvingAll, regBulkBusy, onRefresh, settings.auctionName, showToast]
+  );
+
+  const handleApproveAllPending = useCallback(async () => {
+    if (pendingRegs.length === 0 || approvingAll || regBulkBusy) return;
+    setApprovingAll(true);
+    setRegBulkDeleteConfirm(false);
+    try {
+      const count = await auctionBackend.approveAllPlayerRegistrations();
+      setSelectedRegIds([]);
+      await onRefresh();
+      showToast(`Entered ${count} player(s) into ${settings.auctionName}!`, 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to delete registration(s).', 'error');
+      showToast(err instanceof Error ? err.message : 'Approval failed.', 'error');
     } finally {
-      setRegBulkBusy(false);
+      setApprovingAll(false);
     }
-  };
+  }, [pendingRegs.length, approvingAll, regBulkBusy, onRefresh, settings.auctionName, showToast]);
+
+  const handleApproveSingleReg = useCallback(
+    async (reg: PlayerRegistration) => {
+      setApprovingId(reg.id);
+      try {
+        await auctionBackend.approvePlayerRegistration(reg.id);
+        setSelectedRegIds((prev) => prev.filter((id) => id !== reg.id));
+        await onRefresh();
+        showToast(`${reg.name} entered into ${settings.auctionName}!`, 'success');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Approval failed.', 'error');
+      } finally {
+        setApprovingId(null);
+      }
+    },
+    [onRefresh, settings.auctionName, showToast]
+  );
+
+  const handleRejectSingleReg = useCallback(
+    async (reg: PlayerRegistration) => {
+      try {
+        await auctionBackend.rejectPlayerRegistration(reg.id);
+        setSelectedRegIds((prev) => prev.filter((id) => id !== reg.id));
+        await onRefresh();
+        showToast(`Dismissed registration for ${reg.name}.`, 'info');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Failed to reject registration.', 'error');
+      }
+    },
+    [onRefresh, showToast]
+  );
+
+  const handleDeleteRegistrations = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      setRegBulkBusy(true);
+      try {
+        await auctionBackend.deletePlayerRegistrations(ids);
+        const delSet = new Set(ids);
+        setSelectedRegIds((prev) => prev.filter((id) => !delSet.has(id)));
+        setRegBulkDeleteConfirm(false);
+        await onRefresh();
+        showToast(`Deleted ${ids.length} player registration(s).`, 'success');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Failed to delete registration(s).', 'error');
+      } finally {
+        setRegBulkBusy(false);
+      }
+    },
+    [onRefresh, showToast]
+  );
+
+  const handleDeleteSingleReg = useCallback(
+    (regId: string) => {
+      void handleDeleteRegistrations([regId]);
+    },
+    [handleDeleteRegistrations]
+  );
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | PlayerStatus>('all');
@@ -182,12 +484,26 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   const allFilteredSelected =
     filtered.length > 0 && filtered.every((p) => selectedSet.has(p.id));
 
-  const toggleSelectRow = (id: string) => {
+  const toggleSelectRow = useCallback((id: string) => {
     setBulkDeleteConfirm(false);
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
-  };
+  }, []);
+
+  const handleDeleteSinglePoolPlayer = useCallback(
+    async (playerId: string) => {
+      try {
+        await auctionBackend.deletePlayer(playerId);
+        setSelectedIds((prev) => prev.filter((id) => id !== playerId));
+        await onRefresh();
+        showToast('Player deleted.', 'info');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Failed to delete player.', 'error');
+      }
+    },
+    [onRefresh, showToast]
+  );
 
   const toggleSelectAllFiltered = () => {
     setBulkDeleteConfirm(false);
@@ -205,11 +521,13 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
     if (validSelectedIds.length === 0) return;
     setBulkBusy(true);
     try {
-      await Promise.all(validSelectedIds.map((id) => auctionBackend.deletePlayer(id)));
-      await onRefresh();
-      showToast(`Deleted ${validSelectedIds.length} player(s).`, 'success');
+      const playerMap = new Map(players.map((p) => [p.id, p]));
+      const soldIds = validSelectedIds.filter((id) => playerMap.get(id)?.status === 'sold');
+      await auctionBackend.bulkDeletePlayers(validSelectedIds, soldIds);
       setSelectedIds([]);
       setBulkDeleteConfirm(false);
+      await onRefresh();
+      showToast(`Deleted ${validSelectedIds.length} player(s).`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Bulk delete failed.', 'error');
     } finally {
@@ -235,13 +553,11 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
 
     setBulkBusy(true);
     try {
-      await Promise.all(
-        validSelectedIds.map((id) => auctionBackend.updatePlayer(id, updates))
-      );
-      await onRefresh();
-      showToast(`Updated ${validSelectedIds.length} player(s)!`, 'success');
+      await auctionBackend.bulkUpdatePlayers(validSelectedIds, updates);
       setBulkEditOpen(false);
       setSelectedIds([]);
+      await onRefresh();
+      showToast(`Updated ${validSelectedIds.length} player(s)!`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Bulk edit failed.', 'error');
     } finally {
@@ -265,7 +581,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
     setModalOpen(true);
   };
 
-  const openEdit = (p: Player) => {
+  const openEdit = useCallback((p: Player) => {
     setEditingId(p.id);
     setName(p.name);
     setRole(p.role);
@@ -279,7 +595,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
     setStrikeRate(p.stats.strikeRate);
     setEconomy(p.stats.economy);
     setModalOpen(true);
-  };
+  }, []);
 
   const handleSavePlayer = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -506,12 +822,24 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {selectedPendingRegIds.length > 0 && (
+                <button
+                  type="button"
+                  disabled={approvingAll || regBulkBusy}
+                  onClick={() => void handleApproveSelected(selectedPendingRegIds)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-extrabold uppercase text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  {approvingAll ? 'Entering...' : `Enter Selected (${selectedPendingRegIds.length})`}
+                </button>
+              )}
+
               {validSelectedRegIds.length > 0 && (
                 regBulkDeleteConfirm ? (
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      disabled={regBulkBusy}
+                      disabled={regBulkBusy || approvingAll}
                       onClick={() => void handleDeleteRegistrations(validSelectedRegIds)}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-1.5 text-xs font-extrabold uppercase text-white hover:bg-red-500 disabled:opacity-50"
                     >
@@ -520,7 +848,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                     </button>
                     <button
                       type="button"
-                      disabled={regBulkBusy}
+                      disabled={regBulkBusy || approvingAll}
                       onClick={() => setRegBulkDeleteConfirm(false)}
                       className="rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-bold text-slate-300"
                     >
@@ -530,7 +858,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                 ) : (
                   <button
                     type="button"
-                    disabled={regBulkBusy}
+                    disabled={regBulkBusy || approvingAll}
                     onClick={() => setRegBulkDeleteConfirm(true)}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/45 bg-rose-500/15 px-3.5 py-1.5 text-xs font-extrabold uppercase text-rose-300 hover:bg-rose-500/25 disabled:opacity-50"
                   >
@@ -540,22 +868,11 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                 )
               )}
 
-              {pendingRegs.length > 0 && (
+              {pendingRegs.length > 0 && selectedPendingRegIds.length < pendingRegs.length && (
                 <button
                   type="button"
-                  disabled={approvingAll}
-                  onClick={async () => {
-                    setApprovingAll(true);
-                    try {
-                      const count = await auctionBackend.approveAllPlayerRegistrations();
-                      await onRefresh();
-                      showToast(`Entered ${count} player(s) into ${settings.auctionName}!`, 'success');
-                    } catch (err) {
-                      showToast(err instanceof Error ? err.message : 'Approval failed.', 'error');
-                    } finally {
-                      setApprovingAll(false);
-                    }
-                  }}
+                  disabled={approvingAll || regBulkBusy}
+                  onClick={() => void handleApproveAllPending()}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-extrabold uppercase text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                 >
                   <Check className="h-3.5 w-3.5" />
@@ -571,114 +888,20 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
             </div>
           ) : (
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {visibleRegs.map((reg) => {
-                const isRegSelected = selectedRegSet.has(reg.id);
-                return (
-                <div
+              {visibleRegs.map((reg) => (
+                <RegistrationQueueCard
                   key={reg.id}
-                  className={`flex items-center justify-between gap-2.5 rounded-xl border p-3 transition ${
-                    isRegSelected
-                      ? 'border-[#0DC0E8] bg-[#0DC0E8]/10'
-                      : 'border-white/10 bg-white/[0.03]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <input
-                      type="checkbox"
-                      checked={isRegSelected}
-                      onChange={() => toggleSelectReg(reg.id)}
-                      aria-label={`Select ${reg.name}`}
-                      className="h-4 w-4 shrink-0 cursor-pointer accent-[#0DC0E8]"
-                    />
-                    <PlayerAvatar
-                      player={{
-                        name: reg.name,
-                        role: reg.role,
-                        photoUrl: reg.photoUrl ?? undefined,
-                      }}
-                      size="sm"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-xs font-extrabold text-white">{reg.name}</span>
-                        <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-300">
-                          {reg.source === 'invite' ? 'Invited' : 'Portal'}
-                        </span>
-                      </div>
-                      <div className="truncate text-[11px] text-slate-400">
-                        {reg.email || 'No email'} {reg.phone ? `• ${reg.phone}` : ''}
-                      </div>
-                      <div className="text-[10px] text-[#0DC0E8] font-semibold">
-                        {reg.role} • {reg.tier}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {reg.status === 'pending' ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={approvingId === reg.id}
-                          onClick={async () => {
-                            setApprovingId(reg.id);
-                            try {
-                              await auctionBackend.approvePlayerRegistration(reg.id);
-                              await onRefresh();
-                              showToast(`${reg.name} entered into ${settings.auctionName}!`, 'success');
-                            } catch (err) {
-                              showToast(err instanceof Error ? err.message : 'Approval failed.', 'error');
-                            } finally {
-                              setApprovingId(null);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[10px] font-extrabold uppercase text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-                          title={`Approve & Enter into ${settings.auctionName}`}
-                        >
-                          <Check className="h-3 w-3" />
-                          {approvingId === reg.id ? '...' : 'Enter'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await auctionBackend.rejectPlayerRegistration(reg.id);
-                              await onRefresh();
-                              showToast(`Dismissed registration for ${reg.name}.`, 'info');
-                            } catch (err) {
-                              showToast(err instanceof Error ? err.message : 'Failed to reject registration.', 'error');
-                            }
-                          }}
-                          className="rounded-lg border border-white/15 p-1.5 text-slate-400 hover:border-rose-400/40 hover:text-rose-300"
-                          title="Reject"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </>
-                    ) : (
-                      <span
-                        className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase ${
-                          reg.status === 'approved'
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'bg-rose-500/20 text-rose-300'
-                        }`}
-                      >
-                        {reg.status === 'approved' ? 'Entered' : 'Rejected'}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      disabled={regBulkBusy}
-                      onClick={() => void handleDeleteRegistrations([reg.id])}
-                      className="rounded-lg border border-rose-500/25 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/25 disabled:opacity-50"
-                      title={`Delete ${reg.name}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-                );
-              })}
+                  reg={reg}
+                  isSelected={selectedRegSet.has(reg.id)}
+                  approving={approvingId === reg.id}
+                  busy={approvingAll || regBulkBusy}
+                  auctionName={settings.auctionName}
+                  onToggleSelect={toggleSelectReg}
+                  onApprove={handleApproveSingleReg}
+                  onReject={handleRejectSingleReg}
+                  onDelete={handleDeleteSingleReg}
+                />
+              ))}
             </div>
           )}
         </div>
@@ -964,103 +1187,20 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                 </tr>
               ) : (
                 filtered.map((p) => {
-                const winner = p.soldToUserId ? profileMap.get(p.soldToUserId) : undefined;
-                const isSelected = selectedSet.has(p.id);
-                return (
-                  <tr
-                    key={p.id}
-                    className={
-                      isSelected
-                        ? 'bg-[#0DC0E8]/[0.08] hover:bg-[#0DC0E8]/[0.12]'
-                        : 'hover:bg-white/[0.03]'
-                    }
-                  >
-                    <td className="py-2.5 pl-4 pr-2">
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => toggleSelectRow(p.id)}
-                        aria-label={`Select ${p.name}`}
-                        className="h-4 w-4 cursor-pointer rounded border-white/25 accent-[#0DC0E8]"
-                      />
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <div className="flex items-center gap-3">
-                        <PlayerAvatar player={p} size="sm" />
-                        <div className="font-bold text-white">{p.name}</div>
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span
-                        className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${ROLE_META[p.role].badgeClass}`}
-                      >
-                        {p.role}
-                      </span>{' '}
-                      <span
-                        className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
-                          p.category === 'Girls'
-                            ? 'bg-fuchsia-500/15 text-fuchsia-300'
-                            : 'bg-[#0DC0E8]/15 text-[#0DC0E8]'
-                        }`}
-                      >
-                        {p.category === 'Girls' ? 'Girls' : 'Boys'}
-                      </span>{' '}
-                      <span className="rounded bg-white/5 px-2 py-0.5 text-[11px] text-slate-300">
-                        {p.tier}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 font-display text-lg font-bold text-amber-300 tabular-nums-strict">
-                      {formatCurrency(p.basePrice, settings.currencyLabel)}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      {p.status === 'sold' ? (
-                        <div className="text-xs">
-                          <span className="font-bold text-emerald-300">
-                            {formatCurrency(p.soldPrice ?? 0, settings.currencyLabel)}
-                          </span>{' '}
-                          <span className="text-slate-400">
-                            → {winner ? winner.teamName : 'Sold'}
-                          </span>
-                        </div>
-                      ) : p.status === 'unsold' ? (
-                        <span className="rounded-full bg-red-500/15 border border-red-500/30 px-2.5 py-0.5 text-[11px] font-bold uppercase text-red-300">
-                          Unsold
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-[#0DC0E8]/15 border border-[#0DC0E8]/30 px-2.5 py-0.5 text-[11px] font-bold uppercase text-[#0DC0E8]">
-                          Available
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-4 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(p)}
-                          className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:text-white"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await auctionBackend.deletePlayer(p.id);
-                              await onRefresh();
-                              showToast('Player deleted.', 'info');
-                            } catch (err) {
-                              showToast(err instanceof Error ? err.message : 'Failed to delete player.', 'error');
-                            }
-                          }}
-                          className="rounded-lg border border-rose-500/25 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/25"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
+                  const winner = p.soldToUserId ? profileMap.get(p.soldToUserId) : undefined;
+                  return (
+                    <PlayerPoolRow
+                      key={p.id}
+                      player={p}
+                      winnerTeamName={winner?.teamName}
+                      isSelected={selectedSet.has(p.id)}
+                      currencyLabel={settings.currencyLabel}
+                      onToggleSelect={toggleSelectRow}
+                      onEdit={openEdit}
+                      onDelete={handleDeleteSinglePoolPlayer}
+                    />
+                  );
+                })
               )}
             </tbody>
           </table>
