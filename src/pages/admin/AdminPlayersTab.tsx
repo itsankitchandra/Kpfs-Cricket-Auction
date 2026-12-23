@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -119,7 +119,15 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   const [bulkApplyTier, setBulkApplyTier] = useState(false);
   const [bulkTier, setBulkTier] = useState('Set 1');
   const [bulkApplyBasePrice, setBulkApplyBasePrice] = useState(false);
-  const [bulkBasePrice, setBulkBasePrice] = useState(settings.defaultBasePrice);
+  const defaultRuleBasePrice =
+    settings.categoryRules?.categories.Boys.basePrice ?? settings.defaultBasePrice;
+  const [bulkBasePrice, setBulkBasePrice] = useState(defaultRuleBasePrice);
+
+  useEffect(() => {
+    if (!bulkApplyBasePrice) {
+      setBulkBasePrice(defaultRuleBasePrice);
+    }
+  }, [defaultRuleBasePrice, bulkApplyBasePrice]);
 
   // Add/Edit Modal State
   const [modalOpen, setModalOpen] = useState(false);

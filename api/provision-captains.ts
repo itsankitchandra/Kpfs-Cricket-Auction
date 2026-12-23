@@ -105,7 +105,12 @@ export default async function handler(req: any, res: any) {
     });
   }
 
-  const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as ProvisionRequestBody;
+  let body: ProvisionRequestBody;
+  try {
+    body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as ProvisionRequestBody;
+  } catch {
+    return res.status(400).json({ error: 'Invalid request body.' });
+  }
   if (!body || !Array.isArray(body.captains) || body.captains.length === 0) {
     return res.status(400).json({ error: 'No captains provided.' });
   }
@@ -113,13 +118,18 @@ export default async function handler(req: any, res: any) {
   const assignmentMode = body.playerAssignmentMode === 'assign' ? 'assign' : 'pool';
   const defaultBasePrice = Math.max(50, Number(body.defaultBasePrice) || 500);
 
-  // Load live Event Name from auction_settings
+  // Load live Event Name & team budget rule from auction_settings
   const { data: settingsRow } = await supabaseAdmin
     .from('auction_settings')
-    .select('auction_name')
+    .select('auction_name, category_rules')
     .eq('id', 1)
     .maybeSingle();
   const eventName = String(settingsRow?.auction_name || '').trim() || 'KPFS PREMIERE LEAGUE 2027';
+  const ruleBudgetRaw = Number(
+    (settingsRow?.category_rules as Record<string, unknown> | null)?.teamBudget ?? 300000
+  );
+  const defaultTeamBudget =
+    Number.isFinite(ruleBudgetRaw) && ruleBudgetRaw >= 0 ? ruleBudgetRaw : 300000;
 
   // Load existing players once for duplicate checking
   const { data: existingPlayers } = await supabaseAdmin.from('players').select('id, name, status');
@@ -130,13 +140,23 @@ export default async function handler(req: any, res: any) {
 
   // Load existing profiles & auth.users so we prevent orphan auth collisions and username duplicates
   const [{ data: existingProfiles }, { data: authListData }] = await Promise.all([
-    supabaseAdmin.from('profiles').select('id, email, username, invite_token, role'),
+    supabaseAdmin
+      .from('profiles')
+      .select('id, email, username, invite_token, role, total_purse, remaining_purse'),
     supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
   ]);
 
   const profileByEmailLower = new Map<
     string,
-    { id: string; email: string; username: string | null; invite_token: string | null; role: string }
+    {
+      id: string;
+      email: string;
+      username: string | null;
+      invite_token: string | null;
+      role: string;
+      total_purse?: number | null;
+      remaining_purse?: number | null;
+    }
   >();
   const usedUsernameByOtherId = new Map<string, string>();
   for (const prof of existingProfiles ?? []) {
@@ -202,7 +222,9 @@ export default async function handler(req: any, res: any) {
         .replace(/[^a-z0-9._-]/g, '') || email.split('@')[0];
 
     const password = String(item.password || '').trim() || `Kpfs@${crypto.randomInt(1000, 9999)}`;
-    const startingPurse = Math.max(0, Number(item.startingPurse) || 1000000);
+    const parsedPurse = Number(item.startingPurse);
+    const startingPurse =
+      Number.isFinite(parsedPurse) && parsedPurse > 0 ? Math.round(parsedPurse) : defaultTeamBudget;
     const teamColor = item.teamColor || TEAM_COLORS[i % TEAM_COLORS.length];
     const teamCode = makeTeamCode(teamName);
 
@@ -260,6 +282,16 @@ export default async function handler(req: any, res: any) {
     }
     usedUsernameByOtherId.set(username, captainId);
 
+    const prevSpent = existingProf
+      ? Math.max(
+          0,
+          Number(existingProf.total_purse ?? 0) - Number(existingProf.remaining_purse ?? 0)
+        )
+      : 0;
+    const resolvedRemainingPurse = existingProf
+      ? Math.max(0, startingPurse - prevSpent)
+      : startingPurse;
+
     const { error: profUpsertErr } = await supabaseAdmin.from('profiles').upsert(
       {
         id: captainId,
@@ -275,7 +307,7 @@ export default async function handler(req: any, res: any) {
         approved: true,
         ...(existingProf ? {} : { profile_completed: false }),
         total_purse: startingPurse,
-        remaining_purse: startingPurse,
+        remaining_purse: resolvedRemainingPurse,
       },
       { onConflict: 'id' }
     );

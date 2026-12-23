@@ -1,6 +1,21 @@
 import type { BudgetConfig, PlayerCategory } from '../utils/calc';
+import {
+  WELCOME_THEME_IDS,
+  type EventProfile,
+  type WelcomeAnimationIntensity,
+  type WelcomeAnimationStyle,
+  type WelcomeThemeStyleId,
+} from '../utils/welcomeConfig';
 
-export type { BudgetConfig, PlayerCategory };
+export {
+  WELCOME_THEME_IDS,
+  type BudgetConfig,
+  type PlayerCategory,
+  type EventProfile,
+  type WelcomeAnimationIntensity,
+  type WelcomeAnimationStyle,
+  type WelcomeThemeStyleId,
+};
 
 export type UserRole = 'admin' | 'user' | 'roulette';
 
@@ -11,37 +26,6 @@ export type PlayerStatus = 'available' | 'sold' | 'unsold';
 export type StageStatus = 'waiting' | 'live' | 'paused' | 'sold' | 'unsold';
 
 export type AdminTab = 'stage' | 'dashboards' | 'players' | 'bidders' | 'settings' | 'event';
-
-export const WELCOME_THEME_IDS = [
-  'stadium',
-  'minimal',
-  'broadcast',
-  'aurora',
-  'cricket',
-  'kinetic',
-  'plexus',
-  'orbital',
-  'victory',
-] as const;
-
-export type WelcomeThemeStyleId = (typeof WELCOME_THEME_IDS)[number];
-
-export type WelcomeAnimationStyle = 'auto' | WelcomeThemeStyleId;
-
-export type WelcomeAnimationIntensity = 'subtle' | 'balanced' | 'vivid';
-
-export interface EventProfile {
-  eventName: string;
-  subtitle: string;
-  managedBy: string;
-  logoUrl?: string;
-  welcomeStyle?: WelcomeAnimationStyle;
-  welcomeAutoIndex?: number;
-  welcomeAutoUpdatedAt?: string | null;
-  welcomeAutoIntervalMinutes?: number;
-  welcomeIntensity?: WelcomeAnimationIntensity;
-  welcomeSpeed?: number;
-}
 
 export interface WelcomeAutoCycleResult {
   advanced: boolean;

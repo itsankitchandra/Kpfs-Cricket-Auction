@@ -75,7 +75,12 @@ export default async function handler(req: any, res: any) {
     return res.status(403).json({ error: 'Only Admins can send Player Portal invitations.' });
   }
 
-  const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as InvitePlayersBody;
+  let body: InvitePlayersBody;
+  try {
+    body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as InvitePlayersBody;
+  } catch {
+    return res.status(400).json({ error: 'Invalid request body.' });
+  }
   if (!body || !Array.isArray(body.players) || body.players.length === 0) {
     return res.status(400).json({ error: 'No players provided.' });
   }

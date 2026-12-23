@@ -111,7 +111,8 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
 
   const handleCaptainExcelSelect = async (file: File) => {
     try {
-      const { captains, players: sheetPlayers } = await parseRosterExcelFile(file);
+      const ruleBudget = settings.categoryRules?.teamBudget ?? 300000;
+      const { captains, players: sheetPlayers } = await parseRosterExcelFile(file, ruleBudget);
       if (captains.length === 0 && sheetPlayers.length === 0) {
         showToast('No Captain or Player rows found in the uploaded file.', 'warning');
         return;
@@ -155,7 +156,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
             username: c.username,
             password: c.password,
             teamName: c.teamName,
-            startingPurse: c.startingPurse,
+            startingPurse: settings.categoryRules?.teamBudget ?? c.startingPurse,
             playerNames: c.playerNames,
           })),
           playerAssignmentMode: assignmentMode,

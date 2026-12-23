@@ -57,11 +57,21 @@ function mapProfile(row: Record<string, unknown>): Profile {
   };
 }
 
+const VALID_ROLES: readonly Player['role'][] = [
+  'Batter',
+  'Bowler',
+  'All-Rounder',
+  'Wicketkeeper',
+  'None of This',
+];
+
 function mapPlayer(row: Record<string, unknown>): Player {
+  const rawRole = String(row.role ?? '').trim() as Player['role'];
+  const safeRole = VALID_ROLES.includes(rawRole) ? rawRole : 'Batter';
   return {
     id: String(row.id),
     name: String(row.name),
-    role: (row.role as Player['role']) ?? 'Batter',
+    role: safeRole,
     category: row.category === 'Girls' ? 'Girls' : 'Boys',
     tier: String(row.tier ?? 'Set 1'),
     country: row.country ? String(row.country) : undefined,

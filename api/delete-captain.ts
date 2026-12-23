@@ -38,9 +38,14 @@ export default async function handler(req: any, res: any) {
     return res.status(403).json({ error: 'Only Admins can delete Captain accounts.' });
   }
 
-  const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as {
-    userId?: string;
-  };
+  let body: { userId?: string };
+  try {
+    body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as {
+      userId?: string;
+    };
+  } catch {
+    return res.status(400).json({ error: 'Invalid request body.' });
+  }
   const userId = String(body?.userId || '').trim();
   if (!userId) {
     return res.status(400).json({ error: 'Missing Captain userId.' });

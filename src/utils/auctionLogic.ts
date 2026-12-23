@@ -6,10 +6,6 @@ import {
   Player,
   PlayerCategory,
   Profile,
-  WELCOME_THEME_IDS,
-  WelcomeAnimationIntensity,
-  WelcomeAnimationStyle,
-  WelcomeThemeStyleId,
 } from '../types/auction';
 import {
   BudgetConfig,
@@ -19,92 +15,31 @@ import {
   calculateTeamBudget,
   createBudgetConfig,
 } from './calc';
+import {
+  clampWelcomeIntervalMinutes,
+  clampWelcomeSpeed,
+  createEventProfile,
+  DEFAULT_EVENT_PROFILE,
+  DEFAULT_WELCOME_INTENSITY,
+  DEFAULT_WELCOME_INTERVAL_MINUTES,
+  DEFAULT_WELCOME_SPEED,
+  DEFAULT_WELCOME_STYLE,
+  resolveConcreteWelcomeStyle,
+} from './welcomeConfig';
 
-const EVENT_PROFILE_CACHE_KEY = 'kpfs_event_profile_cache';
-
-export const DEFAULT_WELCOME_STYLE: WelcomeAnimationStyle = 'stadium';
-export const DEFAULT_WELCOME_INTERVAL_MINUTES = 10;
-export const DEFAULT_WELCOME_INTENSITY: WelcomeAnimationIntensity = 'balanced';
-export const DEFAULT_WELCOME_SPEED = 1.0;
-
-export const DEFAULT_EVENT_PROFILE: EventProfile = {
-  eventName: 'KPFS PREMIERE LEAGUE 2027',
-  subtitle: 'Live Cricket Player Auction',
-  managedBy: 'Kalpa Prisha Fund Services (KPFS)',
-  welcomeStyle: DEFAULT_WELCOME_STYLE,
-  welcomeAutoIndex: 0,
-  welcomeAutoUpdatedAt: null,
-  welcomeAutoIntervalMinutes: DEFAULT_WELCOME_INTERVAL_MINUTES,
-  welcomeIntensity: DEFAULT_WELCOME_INTENSITY,
-  welcomeSpeed: DEFAULT_WELCOME_SPEED,
+export {
+  clampWelcomeIntervalMinutes,
+  clampWelcomeSpeed,
+  createEventProfile,
+  DEFAULT_EVENT_PROFILE,
+  DEFAULT_WELCOME_INTENSITY,
+  DEFAULT_WELCOME_INTERVAL_MINUTES,
+  DEFAULT_WELCOME_SPEED,
+  DEFAULT_WELCOME_STYLE,
+  resolveConcreteWelcomeStyle,
 };
 
-export function clampWelcomeIntervalMinutes(val?: number | null): number {
-  const num = Number(val);
-  if (!Number.isFinite(num) || num <= 0) return DEFAULT_WELCOME_INTERVAL_MINUTES;
-  return Math.max(1, Math.min(180, Math.round(num)));
-}
-
-export function clampWelcomeSpeed(val?: number | null): number {
-  const num = Number(val);
-  if (!Number.isFinite(num)) return DEFAULT_WELCOME_SPEED;
-  return Math.round(Math.max(0.5, Math.min(1.8, num)) * 10) / 10;
-}
-
-export function resolveConcreteWelcomeStyle(profile?: Partial<EventProfile> | null): WelcomeThemeStyleId {
-  const raw = profile?.welcomeStyle;
-  if (raw === 'auto') {
-    const idx = Number.isFinite(Number(profile?.welcomeAutoIndex))
-      ? ((Math.trunc(Number(profile?.welcomeAutoIndex)) % WELCOME_THEME_IDS.length) +
-          WELCOME_THEME_IDS.length) %
-        WELCOME_THEME_IDS.length
-      : 0;
-    return WELCOME_THEME_IDS[idx];
-  }
-  if (raw && (WELCOME_THEME_IDS as readonly string[]).includes(raw)) {
-    return raw as WelcomeThemeStyleId;
-  }
-  return 'stadium';
-}
-
-export function createEventProfile(
-  raw?: Partial<EventProfile> | null,
-  fallbackAuctionName?: string
-): EventProfile {
-  const cleanName = String(raw?.eventName ?? fallbackAuctionName ?? DEFAULT_EVENT_PROFILE.eventName).trim();
-  const cleanSub = String(raw?.subtitle ?? DEFAULT_EVENT_PROFILE.subtitle).trim();
-  const cleanOrg = String(raw?.managedBy ?? DEFAULT_EVENT_PROFILE.managedBy).trim();
-  const cleanLogo = raw?.logoUrl ? String(raw.logoUrl).trim() : '';
-  const styleCandidate = raw?.welcomeStyle;
-  const welcomeStyle: WelcomeAnimationStyle =
-    styleCandidate === 'auto' ||
-    (styleCandidate && (WELCOME_THEME_IDS as readonly string[]).includes(styleCandidate))
-      ? (styleCandidate as WelcomeAnimationStyle)
-      : DEFAULT_WELCOME_STYLE;
-  const rawIdx = Number(raw?.welcomeAutoIndex ?? 0);
-  const welcomeAutoIndex = Number.isFinite(rawIdx)
-    ? ((Math.trunc(rawIdx) % WELCOME_THEME_IDS.length) + WELCOME_THEME_IDS.length) %
-      WELCOME_THEME_IDS.length
-    : 0;
-  const welcomeIntensity: WelcomeAnimationIntensity =
-    raw?.welcomeIntensity === 'subtle' ||
-    raw?.welcomeIntensity === 'vivid' ||
-    raw?.welcomeIntensity === 'balanced'
-      ? raw.welcomeIntensity
-      : DEFAULT_WELCOME_INTENSITY;
-  return {
-    eventName: cleanName || DEFAULT_EVENT_PROFILE.eventName,
-    subtitle: cleanSub || DEFAULT_EVENT_PROFILE.subtitle,
-    managedBy: cleanOrg || DEFAULT_EVENT_PROFILE.managedBy,
-    logoUrl: cleanLogo || undefined,
-    welcomeStyle,
-    welcomeAutoIndex,
-    welcomeAutoUpdatedAt: raw?.welcomeAutoUpdatedAt ?? null,
-    welcomeAutoIntervalMinutes: clampWelcomeIntervalMinutes(raw?.welcomeAutoIntervalMinutes),
-    welcomeIntensity,
-    welcomeSpeed: clampWelcomeSpeed(raw?.welcomeSpeed),
-  };
-}
+const EVENT_PROFILE_CACHE_KEY = 'kpfs_event_profile_cache';
 
 export function cacheEventProfile(profile: EventProfile): void {
   if (typeof window === 'undefined') return;

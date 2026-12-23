@@ -59,7 +59,10 @@ function normalizeRole(raw: unknown): PlayerRole {
   return 'Batter';
 }
 
-function extractCaptainSheetRows(rowsMatrix: unknown[][]): ParsedCaptainGroup[] {
+function extractCaptainSheetRows(
+  rowsMatrix: unknown[][],
+  defaultPurse = 300000
+): ParsedCaptainGroup[] {
   if (rowsMatrix.length === 0) return [];
 
   const firstRow = rowsMatrix[0].map((c) => String(c ?? '').trim().toLowerCase());
@@ -115,7 +118,7 @@ function extractCaptainSheetRows(rowsMatrix: unknown[][]): ParsedCaptainGroup[] 
       username: makeUsername(captainRaw, emailRaw),
       password: makePassword(),
       teamName: captainRaw ? `${captainRaw} XI` : 'Captain XI',
-      startingPurse: 100000,
+      startingPurse: defaultPurse,
       playerNames: playersList,
       errors,
     });
@@ -181,7 +184,10 @@ function extractPlayerSheetRows(rowsMatrix: unknown[][]): ParsedInvitedPlayer[] 
   return players;
 }
 
-export async function parseRosterExcelFile(file: File): Promise<ParsedRosterWorkbook> {
+export async function parseRosterExcelFile(
+  file: File,
+  defaultPurse = 300000
+): Promise<ParsedRosterWorkbook> {
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
 
   if (ext === 'xlsx' || ext === 'xls') {
@@ -199,7 +205,8 @@ export async function parseRosterExcelFile(file: File): Promise<ParsedRosterWork
           XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[captainSheetName], {
             header: 1,
             defval: '',
-          })
+          }),
+          defaultPurse
         )
       : [];
 
@@ -221,7 +228,7 @@ export async function parseRosterExcelFile(file: File): Promise<ParsedRosterWork
     skipEmptyLines: true,
   });
   return {
-    captains: extractCaptainSheetRows(parsed.data),
+    captains: extractCaptainSheetRows(parsed.data, defaultPurse),
     players: [],
   };
 }
