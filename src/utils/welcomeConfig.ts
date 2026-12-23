@@ -17,6 +17,19 @@ export type WelcomeAnimationStyle = 'auto' | WelcomeThemeStyleId;
 
 export type WelcomeAnimationIntensity = 'subtle' | 'balanced' | 'vivid';
 
+export const ROULETTE_THEME_IDS = ['kpfs', 'classic'] as const;
+
+export type RouletteThemeId = (typeof ROULETTE_THEME_IDS)[number];
+
+export const DEFAULT_ROULETTE_THEME: RouletteThemeId = 'kpfs';
+
+/**
+ * Normalizes a saved roulette wheel theme identifier, defaulting to `'kpfs'` when unset or unknown.
+ */
+export function normalizeRouletteTheme(val?: unknown): RouletteThemeId {
+  return val === 'classic' ? 'classic' : DEFAULT_ROULETTE_THEME;
+}
+
 export interface EventProfile {
   eventName: string;
   subtitle: string;
@@ -28,6 +41,7 @@ export interface EventProfile {
   welcomeAutoIntervalMinutes?: number;
   welcomeIntensity?: WelcomeAnimationIntensity;
   welcomeSpeed?: number;
+  rouletteTheme?: RouletteThemeId;
 }
 
 export const DEFAULT_WELCOME_STYLE: WelcomeAnimationStyle = 'stadium';
@@ -45,6 +59,7 @@ export const DEFAULT_EVENT_PROFILE: EventProfile = {
   welcomeAutoIntervalMinutes: DEFAULT_WELCOME_INTERVAL_MINUTES,
   welcomeIntensity: DEFAULT_WELCOME_INTENSITY,
   welcomeSpeed: DEFAULT_WELCOME_SPEED,
+  rouletteTheme: DEFAULT_ROULETTE_THEME,
 };
 
 export function clampWelcomeIntervalMinutes(val?: number | null): number {
@@ -116,5 +131,6 @@ export function createEventProfile(
     welcomeAutoIntervalMinutes: clampWelcomeIntervalMinutes(raw?.welcomeAutoIntervalMinutes),
     welcomeIntensity,
     welcomeSpeed: clampWelcomeSpeed(raw?.welcomeSpeed),
+    rouletteTheme: normalizeRouletteTheme(raw?.rouletteTheme),
   };
 }

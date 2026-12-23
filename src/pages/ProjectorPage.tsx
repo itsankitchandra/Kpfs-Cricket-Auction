@@ -18,10 +18,12 @@ import {
 import { auctionBackend } from '../services/backend';
 import {
   AuctionThemeId,
+  DEFAULT_ROULETTE_THEME,
   PlayerRole,
   PlayerStatus,
   PublicBroadcastSnapshot,
   PublicTeamSummary,
+  RouletteThemeId,
 } from '../types/auction';
 import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
@@ -62,7 +64,13 @@ export const ProjectorPage: React.FC = () => {
   const [playerRoleFilter, setPlayerRoleFilter] = useState<'all' | PlayerRole>('all');
   const [playerSearch, setPlayerSearch] = useState('');
 
-  const queryTheme = new URLSearchParams(window.location.search).get('theme') as AuctionThemeId | null;
+  const searchParams = new URLSearchParams(window.location.search);
+  const queryTheme = searchParams.get('theme') as AuctionThemeId | null;
+  const rawQueryRoulette = searchParams.get('rouletteTheme');
+  const queryRouletteTheme: RouletteThemeId | null =
+    rawQueryRoulette === 'classic' || rawQueryRoulette === 'kpfs'
+      ? rawQueryRoulette
+      : null;
 
   const refreshInFlightRef = useRef(false);
   const bootedRef = useRef(false);
@@ -272,6 +280,8 @@ export const ProjectorPage: React.FC = () => {
   const resolvedEventProfile = createEventProfile(settings.eventProfile, settings.auctionName);
   const activeWelcomeStyle = resolveConcreteWelcomeStyle(resolvedEventProfile);
   const activeTheme = queryTheme ?? settings.auctionTheme;
+  const activeRouletteTheme =
+    queryRouletteTheme ?? resolvedEventProfile.rouletteTheme ?? DEFAULT_ROULETTE_THEME;
   const liveViewUrl = typeof window !== 'undefined' ? `${window.location.origin}/projector` : '';
 
   const NAV_TABS: Array<{ id: LiveTab; label: string }> = [
@@ -435,6 +445,7 @@ export const ProjectorPage: React.FC = () => {
                     players={snapshot.players}
                     currency={settings.currencyLabel}
                     soundEnabled={soundEnabled}
+                    wheelTheme={activeRouletteTheme}
                   />
                 </div>
               </motion.div>

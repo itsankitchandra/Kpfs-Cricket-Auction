@@ -27,6 +27,7 @@ import { ImageCropModal } from '../../components/ImageCropModal';
 import { QrCodeBox } from '../../components/QrCodeBox';
 import {
   ProjectorThemePanel,
+  RouletteThemePanel,
   WELCOME_STYLES,
   WelcomeThemePanel,
 } from './AdminThemePanels';
@@ -203,7 +204,7 @@ export const AdminEventProfileTab: React.FC<AdminEventProfileTabProps> = ({
               Event Profile &amp; Stage Themes
             </h2>
             <p className="text-xs text-slate-400">
-              Manage league branding, portal links, Welcome Stage animation &amp; 5 Projector templates.
+              Manage league branding, portal links, Welcome Stage, Projector &amp; Roulette Wheel themes.
             </p>
           </div>
         </div>
@@ -247,9 +248,9 @@ export const AdminEventProfileTab: React.FC<AdminEventProfileTabProps> = ({
             }`}
           >
             <Palette className="h-3.5 w-3.5" />
-            Projector Themes
+            Stage &amp; Roulette Themes
             <span className="hidden sm:inline rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase">
-              {settings.auctionTheme}
+              {settings.auctionTheme} • {currentResolved.rouletteTheme === 'classic' ? 'Classic' : 'KPFS'}
             </span>
           </button>
         </div>
@@ -534,9 +535,12 @@ export const AdminEventProfileTab: React.FC<AdminEventProfileTabProps> = ({
         />
       )}
 
-      {/* SECTION 3: 5 Auction / Projector Screen Themes */}
+      {/* SECTION 3: Roulette Wheel Themes + 5 Auction / Projector Screen Themes */}
       {section === 'themes' && (
-        <ProjectorThemePanel snapshot={snapshot} onRefresh={onRefresh} />
+        <div className="space-y-5">
+          <RouletteThemePanel snapshot={snapshot} onRefresh={onRefresh} />
+          <ProjectorThemePanel snapshot={snapshot} onRefresh={onRefresh} />
+        </div>
       )}
 
       <ImageCropModal

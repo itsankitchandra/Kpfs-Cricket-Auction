@@ -38,6 +38,7 @@ import { ROLE_META, formatCurrency } from '../utils/formatters';
 import {
   calculatePurseReservation,
   computeMinimumNextBid,
+  createEventProfile,
   getIncrementForBid,
   syncDocumentTitle,
 } from '../utils/auctionLogic';
@@ -586,6 +587,9 @@ export const BidderPortal: React.FC = () => {
                   players={wheelPlayers}
                   currency={settings.currencyLabel}
                   soundEnabled={soundEnabled}
+                  wheelTheme={
+                    createEventProfile(settings.eventProfile, settings.auctionName).rouletteTheme
+                  }
                   serverNow={myStatus.serverNow}
                   onAfterOpen={() => void refresh()}
                 />

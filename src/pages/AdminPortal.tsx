@@ -15,7 +15,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { auctionBackend } from '../services/backend';
 import { AdminSnapshot, AdminTab, LobbyReadiness } from '../types/auction';
-import { syncDocumentTitle } from '../utils/auctionLogic';
+import { createEventProfile, syncDocumentTitle } from '../utils/auctionLogic';
 import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { CenterCasinoRouletteStage } from '../components/CenterCasinoRouletteStage';
@@ -378,27 +378,41 @@ export const AdminPortal: React.FC = () => {
         )}
       </main>
 
-      {snapshot.stage.rouletteOpen && snapshot.stage.rouletteSpinId && (
-        <div
-          data-keep-dark="true"
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[3px]"
-        >
-          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-amber-400/35 bg-amber-500/15 px-4 py-1.5 text-xs font-extrabold uppercase tracking-[0.18em] text-amber-300">
-            <Disc3 className="h-4 w-4 animate-spin" />
-            KPFS Roulette • Black &amp; Red Live Cast
+      {snapshot.stage.rouletteOpen && snapshot.stage.rouletteSpinId && (() => {
+        const wheelTheme = createEventProfile(
+          snapshot.settings.eventProfile,
+          snapshot.settings.auctionName
+        ).rouletteTheme;
+        const isKpfs = wheelTheme === 'kpfs';
+        return (
+          <div
+            data-keep-dark="true"
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[3px]"
+          >
+            <div
+              className={`mb-2 inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-extrabold uppercase tracking-[0.18em] ${
+                isKpfs
+                  ? 'border-[#0DC0E8]/45 bg-[#3851A1]/25 text-[#0DC0E8]'
+                  : 'border-amber-400/35 bg-amber-500/15 text-amber-300'
+              }`}
+            >
+              <Disc3 className="h-4 w-4 animate-spin" />
+              {isKpfs ? 'KPFS Roulette • KPFS Edition Live Cast' : 'KPFS Roulette • Black & Red Live Cast'}
+            </div>
+            <CenterCasinoRouletteStage
+              mode="spectator"
+              stage={snapshot.stage}
+              players={snapshot.players}
+              currency={snapshot.settings.currencyLabel}
+              soundEnabled={soundEnabled}
+              wheelTheme={wheelTheme}
+              canFinalizeOpen
+              finalizeDelayOffsetMs={900}
+              onAfterOpen={() => void refresh()}
+            />
           </div>
-          <CenterCasinoRouletteStage
-            mode="spectator"
-            stage={snapshot.stage}
-            players={snapshot.players}
-            currency={snapshot.settings.currencyLabel}
-            soundEnabled={soundEnabled}
-            canFinalizeOpen
-            finalizeDelayOffsetMs={900}
-            onAfterOpen={() => void refresh()}
-          />
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

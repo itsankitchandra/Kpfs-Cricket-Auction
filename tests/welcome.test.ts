@@ -5,7 +5,10 @@ import {
   clampWelcomeSpeed,
   createEventProfile,
   DEFAULT_EVENT_PROFILE,
+  DEFAULT_ROULETTE_THEME,
+  normalizeRouletteTheme,
   resolveConcreteWelcomeStyle,
+  ROULETTE_THEME_IDS,
   WELCOME_THEME_IDS,
 } from '../src/utils/welcomeConfig.ts';
 import {
@@ -75,6 +78,21 @@ test('createEventProfile normalizes Auto metadata while preserving defaults clea
   assert.equal(normalized.welcomeAutoIntervalMinutes, 10);
   assert.equal(normalized.welcomeIntensity, 'vivid');
   assert.equal(normalized.welcomeSpeed, 1.3);
+  assert.equal(normalized.rouletteTheme, DEFAULT_ROULETTE_THEME);
+});
+
+test('normalizeRouletteTheme and EventProfile support both KPFS Color Code and Classic Casino options', () => {
+  assert.deepEqual(ROULETTE_THEME_IDS, ['kpfs', 'classic']);
+  assert.equal(DEFAULT_ROULETTE_THEME, 'kpfs');
+  assert.equal(normalizeRouletteTheme(undefined), 'kpfs');
+  assert.equal(normalizeRouletteTheme('kpfs'), 'kpfs');
+  assert.equal(normalizeRouletteTheme('classic'), 'classic');
+  assert.equal(normalizeRouletteTheme('invalid-theme'), 'kpfs');
+
+  const classicProfile = createEventProfile({ rouletteTheme: 'classic' });
+  const kpfsProfile = createEventProfile({ rouletteTheme: 'kpfs' });
+  assert.equal(classicProfile.rouletteTheme, 'classic');
+  assert.equal(kpfsProfile.rouletteTheme, 'kpfs');
 });
 
 test('mapAuctionPlayersToGroundRoster guarantees Vikas Yadav + male 2nd batsman and falls back cleanly', () => {

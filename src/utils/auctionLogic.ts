@@ -20,10 +20,12 @@ import {
   clampWelcomeSpeed,
   createEventProfile,
   DEFAULT_EVENT_PROFILE,
+  DEFAULT_ROULETTE_THEME,
   DEFAULT_WELCOME_INTENSITY,
   DEFAULT_WELCOME_INTERVAL_MINUTES,
   DEFAULT_WELCOME_SPEED,
   DEFAULT_WELCOME_STYLE,
+  normalizeRouletteTheme,
   resolveConcreteWelcomeStyle,
 } from './welcomeConfig';
 
@@ -32,10 +34,12 @@ export {
   clampWelcomeSpeed,
   createEventProfile,
   DEFAULT_EVENT_PROFILE,
+  DEFAULT_ROULETTE_THEME,
   DEFAULT_WELCOME_INTENSITY,
   DEFAULT_WELCOME_INTERVAL_MINUTES,
   DEFAULT_WELCOME_SPEED,
   DEFAULT_WELCOME_STYLE,
+  normalizeRouletteTheme,
   resolveConcreteWelcomeStyle,
 };
 

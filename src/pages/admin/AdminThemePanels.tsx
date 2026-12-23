@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Clock,
+  Disc3,
   Palette,
   RefreshCw,
   RotateCcw,
@@ -10,8 +11,10 @@ import {
 import {
   AdminSnapshot,
   AuctionThemeId,
+  DEFAULT_ROULETTE_THEME,
   EventProfile,
   PublicBroadcastSnapshot,
+  RouletteThemeId,
   WELCOME_THEME_IDS,
   WelcomeAnimationIntensity,
   WelcomeThemeStyleId,
@@ -20,6 +23,10 @@ import { auctionBackend } from '../../services/backend';
 import { useToast } from '../../context/ToastContext';
 import { ProjectorStageView } from '../../components/ProjectorThemes';
 import { WelcomeStageView } from '../../components/WelcomeStageView';
+import {
+  CasinoRouletteWheelDisc,
+  buildPreviewRouletteSlots,
+} from '../../components/CenterCasinoRouletteStage';
 import {
   clampWelcomeIntervalMinutes,
   clampWelcomeSpeed,
@@ -130,6 +137,29 @@ export const AUCTION_THEMES: {
     label: 'ELITE',
     desc: 'Executive deep-navy & high-contrast clean tabular board.',
     swatches: ['#0B132B', '#FFFFFF', '#38BDF8'],
+  },
+];
+
+export const ROULETTE_THEMES: {
+  id: RouletteThemeId;
+  label: string;
+  tag: string;
+  desc: string;
+  swatches: [string, string, string];
+}[] = [
+  {
+    id: 'kpfs',
+    label: 'KPFS COLOR CODE',
+    tag: 'KPFS Official',
+    desc: 'Official KPFS Cobalt Blue, Electric Cyan & Mint Green roulette wheel with glowing cyan rim and pointer.',
+    swatches: ['#3851A1', '#0DC0E8', '#04D99D'],
+  },
+  {
+    id: 'classic',
+    label: 'CLASSIC CASINO',
+    tag: 'Current',
+    desc: 'Traditional Crimson Red & Obsidian Black roulette wheel with metallic gold turret and diamond pointer.',
+    swatches: ['#DC2626', '#0B111E', '#F59E0B'],
   },
 ];
 
@@ -743,6 +773,199 @@ export const ProjectorThemePanel: React.FC<ProjectorThemePanelProps> = ({
               settings: { ...previewSnapshot.settings, auctionTheme: previewTheme },
             }}
             isPreview
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface RouletteThemePanelProps {
+  snapshot: AdminSnapshot;
+  onRefresh: () => Promise<void>;
+}
+
+/**
+ * Interactive selector & live wheel preview for switching between KPFS Color Code and Classic Casino roulette themes.
+ */
+export const RouletteThemePanel: React.FC<RouletteThemePanelProps> = ({
+  snapshot,
+  onRefresh,
+}) => {
+  const { showToast } = useToast();
+  const { settings, players } = snapshot;
+
+  const currentProfile = createEventProfile(settings.eventProfile, settings.auctionName);
+  const savedTheme: RouletteThemeId = currentProfile.rouletteTheme ?? DEFAULT_ROULETTE_THEME;
+
+  const [previewTheme, setPreviewTheme] = useState<RouletteThemeId>(savedTheme);
+  const [saving, setSaving] = useState(false);
+
+  const rotorRef = useRef<HTMLDivElement | null>(null);
+  const ballRef = useRef<HTMLDivElement | null>(null);
+  const ballTranslateRef = useRef<SVGGElement | null>(null);
+
+  useEffect(() => {
+    setPreviewTheme(savedTheme);
+  }, [savedTheme]);
+
+  useEffect(() => {
+    if (ballTranslateRef.current) {
+      ballTranslateRef.current.setAttribute('transform', 'translate(0, -183)');
+    }
+    let wheelDeg = 0;
+    let ballDeg = 180;
+    let last = performance.now();
+    let rafId = 0;
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+      last = now;
+      wheelDeg = (wheelDeg + 16 * dt) % 360;
+      ballDeg = (ballDeg - 26 * dt) % 360;
+      if (rotorRef.current) rotorRef.current.style.transform = `rotate(${wheelDeg}deg)`;
+      if (ballRef.current) ballRef.current.style.transform = `rotate(${ballDeg}deg)`;
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [previewTheme]);
+
+  const previewSlots = useMemo(
+    () => buildPreviewRouletteSlots(players, 'all', 'All', 7),
+    [players]
+  );
+
+  const applyRouletteTheme = async (themeId: RouletteThemeId) => {
+    setSaving(true);
+    try {
+      const updatedProfile = createEventProfile(
+        { ...currentProfile, rouletteTheme: themeId },
+        settings.auctionName
+      );
+      await auctionBackend.updateSettings({
+        ...settings,
+        auctionName: updatedProfile.eventName,
+        eventProfile: updatedProfile,
+      });
+      await onRefresh();
+      showToast(
+        `Applied ${themeId === 'kpfs' ? 'KPFS Color Code' : 'Classic Casino'} Roulette Wheel Theme!`,
+        'success'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed saving Roulette wheel theme.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="glass-card rounded-2xl p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl kpfs-gradient text-white shadow-glowKpfs">
+            <Disc3 className="h-4.5 w-4.5" />
+          </div>
+          <div>
+            <h3 className="font-geo text-base sm:text-lg font-extrabold uppercase text-white">
+              Roulette Wheel Themes
+            </h3>
+            <p className="text-xs text-slate-400">
+              Switch between KPFS Colour Code &amp; Classic Casino • Active:{' '}
+              <strong className="text-[#0DC0E8] uppercase">
+                {savedTheme === 'kpfs' ? 'KPFS Color Code' : 'Classic Casino'}
+              </strong>
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void applyRouletteTheme(previewTheme)}
+          className="h-9 inline-flex items-center gap-1.5 rounded-xl kpfs-gradient px-4 text-xs font-extrabold uppercase text-white shadow-glowKpfs hover:brightness-110 disabled:opacity-60"
+        >
+          <Check className="h-4 w-4" />
+          {saving
+            ? 'Applying...'
+            : `Apply ${previewTheme === 'kpfs' ? 'KPFS Color' : 'Classic'} Wheel`}
+        </button>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-12 items-center">
+        <div className="lg:col-span-5 space-y-3">
+          {ROULETTE_THEMES.map((t) => {
+            const selected = previewTheme === t.id;
+            const isApplied = savedTheme === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setPreviewTheme(t.id)}
+                className={`w-full rounded-xl border p-4 text-left transition ${
+                  selected
+                    ? 'border-[#0DC0E8] bg-[#0DC0E8]/15 shadow-sm'
+                    : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span className="inline-flex items-center overflow-hidden rounded-md border border-white/20 shadow-sm">
+                      {t.swatches.map((hex, i) => (
+                        <span
+                          key={`${t.id}_${i}`}
+                          className="h-4 w-3"
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </span>
+                    <span className="font-geo text-sm font-extrabold text-white">{t.label}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded-md border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-300">
+                      {t.tag}
+                    </span>
+                    {isApplied && (
+                      <span className="rounded-full bg-emerald-500/20 border border-emerald-500/35 px-2 py-0.5 text-[10px] font-extrabold text-emerald-300">
+                        Active
+                      </span>
+                    )}
+                    {selected && !isApplied && (
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#0DC0E8]">
+                        <Sparkles className="h-3 w-3" /> Preview
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <p className="text-xs text-slate-400 mt-2 leading-relaxed">{t.desc}</p>
+              </button>
+            );
+          })}
+
+          <p className="text-[11px] text-slate-400 px-1">
+            Updates live across Roulette Handler, Projector, Admin, and Captain screens.
+          </p>
+        </div>
+
+        <div
+          data-keep-dark="true"
+          className="lg:col-span-7 flex flex-col items-center justify-center rounded-2xl border border-white/10 p-6 shadow-inner"
+          style={{
+            background:
+              previewTheme === 'kpfs'
+                ? 'radial-gradient(circle at 50% 45%, rgba(56, 81, 161, 0.38) 0%, #071126 55%, #040812 100%)'
+                : 'radial-gradient(circle at 50% 45%, rgba(220, 38, 38, 0.16) 0%, #090D16 60%, #04070E 100%)',
+          }}
+        >
+          <CasinoRouletteWheelDisc
+            slots={previewSlots}
+            rotorRef={rotorRef}
+            ballRef={ballRef}
+            ballTranslateRef={ballTranslateRef}
+            winnerIndex={0}
+            highlightWinner={false}
+            wheelTheme={previewTheme}
+            sizeClass="w-[260px] h-[260px] sm:w-[305px] sm:h-[305px]"
           />
         </div>
       </div>

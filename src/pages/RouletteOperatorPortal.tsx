@@ -12,7 +12,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { auctionBackend } from '../services/backend';
-import { PlayerRole, RouletteOperatorSnapshot } from '../types/auction';
+import { DEFAULT_ROULETTE_THEME, PlayerRole, RouletteOperatorSnapshot } from '../types/auction';
 import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { CaptainLobbyStatusCard } from '../components/CaptainLobbyStatusCard';
@@ -20,7 +20,7 @@ import { CenterCasinoRouletteStage } from '../components/CenterCasinoRouletteSta
 import { HighestBidCenterPop } from '../components/HighestBidCenterPop';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { formatCurrency } from '../utils/formatters';
-import { syncDocumentTitle } from '../utils/auctionLogic';
+import { createEventProfile, syncDocumentTitle } from '../utils/auctionLogic';
 import { soundEngine } from '../utils/sound';
 
 export const RouletteOperatorPortal: React.FC = () => {
@@ -165,6 +165,10 @@ export const RouletteOperatorPortal: React.FC = () => {
   }
 
   const { settings, stage, activePlayer, players, readiness } = snapshot;
+  const wheelTheme =
+    createEventProfile(settings.eventProfile, settings.auctionName).rouletteTheme ??
+    DEFAULT_ROULETTE_THEME;
+  const isKpfsWheel = wheelTheme === 'kpfs';
 
   const onlineSet = new Set(onlineIds);
   const enrichedActiveCount = readiness.captains.filter(
@@ -206,7 +210,11 @@ export const RouletteOperatorPortal: React.FC = () => {
     <div className="min-h-screen stadium-bg text-slate-100 flex flex-col">
       {/* Sticky Operator Header */}
       <header className="sticky top-0 z-40 border-b border-white/10 bg-[#060A14]/95 backdrop-blur-md">
-        <div className="h-[2px] w-full bg-gradient-to-r from-red-600 via-amber-400 to-zinc-900" />
+        <div
+          className={`h-[2px] w-full ${
+            isKpfsWheel ? 'kpfs-gradient' : 'bg-gradient-to-r from-red-600 via-amber-400 to-zinc-900'
+          }`}
+        />
         <div className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3 min-w-0">
             <div className="h-9 shrink-0 flex items-center rounded-xl border border-white/10 bg-white/[0.03] px-2.5">
@@ -221,7 +229,11 @@ export const RouletteOperatorPortal: React.FC = () => {
                 <h1 className="max-w-[260px] sm:max-w-[380px] lg:max-w-[460px] line-clamp-2 font-geo text-sm font-extrabold uppercase text-white leading-tight">
                   {settings.auctionName}
                 </h1>
-                <span className="shrink-0 rounded-md bg-red-600 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-white">
+                <span
+                  className={`shrink-0 rounded-md px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-white ${
+                    isKpfsWheel ? 'kpfs-gradient' : 'bg-red-600'
+                  }`}
+                >
                   Roulette Handler
                 </span>
               </div>
@@ -285,6 +297,7 @@ export const RouletteOperatorPortal: React.FC = () => {
                 players={players}
                 currency={settings.currencyLabel}
                 soundEnabled={soundEnabled}
+                wheelTheme={wheelTheme}
                 canFinalizeOpen
                 onAfterOpen={() => void refresh()}
                 readiness={readiness}

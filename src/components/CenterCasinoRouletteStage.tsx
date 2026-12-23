@@ -1,13 +1,15 @@
-import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import { Disc3, Sparkles, Users } from 'lucide-react';
 import {
   AuctionPublicState,
+  DEFAULT_ROULETTE_THEME,
   LobbyReadiness,
   Player,
   PlayerRole,
   RouletteSlotItem,
+  RouletteThemeId,
 } from '../types/auction';
 import { auctionBackend } from '../services/backend';
 import {
@@ -152,89 +154,108 @@ interface WheelSlicesProps {
   slots: RouletteSlotItem[];
   winnerIndex: number;
   highlightWinner: boolean;
+  wheelTheme: RouletteThemeId;
+  cobaltGradId: string;
+  cyanMintGradId: string;
 }
 
-const WheelSlices = memo<WheelSlicesProps>(({ slots, winnerIndex, highlightWinner }) => {
-  const sliceCount = slots.length;
-  const sliceAngle = 360 / sliceCount;
+const WheelSlices = memo<WheelSlicesProps>(
+  ({ slots, winnerIndex, highlightWinner, wheelTheme, cobaltGradId, cyanMintGradId }) => {
+    const sliceCount = slots.length;
+    const sliceAngle = 360 / sliceCount;
+    const isKpfs = wheelTheme === 'kpfs';
 
-  return (
-    <>
-      {slots.map((slot, idx) => {
-        const startA = idx * sliceAngle;
-        const endA = startA + sliceAngle;
-        const midA = startA + sliceAngle / 2;
-        const isWinner = highlightWinner && idx === winnerIndex;
-        const fill = slot.pocketColor === 'red' ? '#DC2626' : '#0B111E';
-        const textPos = polarToCartesian(200, 200, 127, midA);
-        const numPos = polarToCartesian(200, 200, 162, midA);
-        const displayLabel =
-          slot.name === 'READY'
-            ? 'KPFS'
-            : slot.name.length > 10
-              ? `${slot.name.slice(0, 9)}..`
-              : slot.name;
+    return (
+      <>
+        {slots.map((slot, idx) => {
+          const startA = idx * sliceAngle;
+          const endA = startA + sliceAngle;
+          const midA = startA + sliceAngle / 2;
+          const isWinner = highlightWinner && idx === winnerIndex;
+          const isAltA = slot.pocketColor === 'red';
+          const fill = isKpfs
+            ? isAltA
+              ? `url(#${cobaltGradId})`
+              : `url(#${cyanMintGradId})`
+            : isAltA
+              ? '#DC2626'
+              : '#0B111E';
+          const sliceStroke = isKpfs ? (isWinner ? '#04D99D' : '#0DC0E8') : '#F59E0B';
+          const numFill = isKpfs ? (isAltA ? '#67E8F9' : '#A7F3D0') : '#FDE68A';
+          const textPos = polarToCartesian(200, 200, 127, midA);
+          const numPos = polarToCartesian(200, 200, 162, midA);
+          const displayLabel =
+            slot.name === 'READY'
+              ? 'KPFS'
+              : slot.name.length > 10
+                ? `${slot.name.slice(0, 9)}..`
+                : slot.name;
 
-        return (
-          <g key={`${slot.id}-${idx}`}>
-            <path
-              d={buildWedgePath(200, 200, 174, startA, endA)}
-              fill={fill}
-              stroke="#F59E0B"
-              strokeWidth={isWinner ? '2.4' : '0.85'}
-              strokeOpacity={isWinner ? '1' : '0.52'}
-            />
-            {isWinner && (
-              <path d={buildWedgePath(200, 200, 174, startA, endA)} fill="#F59E0B" fillOpacity="0.32" />
-            )}
-            <text
-              x={numPos.x}
-              y={numPos.y}
-              fill="#FDE68A"
-              fontSize={sliceCount > 24 ? '7' : '8.5'}
-              fontWeight="800"
-              textAnchor="middle"
-              dominantBaseline="central"
-              transform={`rotate(${midA} ${numPos.x} ${numPos.y})`}
-            >
-              {slot.pocketNumber}
-            </text>
-            {sliceCount <= 34 && (
+          return (
+            <g key={`${slot.id}-${idx}`}>
+              <path
+                d={buildWedgePath(200, 200, 174, startA, endA)}
+                fill={fill}
+                stroke={sliceStroke}
+                strokeWidth={isWinner ? '2.5' : isKpfs ? '1' : '0.85'}
+                strokeOpacity={isWinner ? '1' : isKpfs ? '0.68' : '0.52'}
+              />
+              {isWinner && (
+                <path
+                  d={buildWedgePath(200, 200, 174, startA, endA)}
+                  fill={isKpfs ? '#04D99D' : '#F59E0B'}
+                  fillOpacity="0.34"
+                />
+              )}
               <text
-                x={textPos.x}
-                y={textPos.y}
-                fill="#FFFFFF"
-                fontSize={sliceCount > 22 ? '6.5' : sliceCount > 14 ? '7.5' : '9'}
-                fontWeight="700"
-                letterSpacing="0.03em"
+                x={numPos.x}
+                y={numPos.y}
+                fill={numFill}
+                fontSize={sliceCount > 24 ? '7' : '8.5'}
+                fontWeight="800"
                 textAnchor="middle"
                 dominantBaseline="central"
-                transform={`rotate(${midA - 90} ${textPos.x} ${textPos.y})`}
+                transform={`rotate(${midA} ${numPos.x} ${numPos.y})`}
               >
-                {displayLabel.toUpperCase()}
+                {slot.pocketNumber}
               </text>
-            )}
-          </g>
-        );
-      })}
+              {sliceCount <= 34 && (
+                <text
+                  x={textPos.x}
+                  y={textPos.y}
+                  fill="#FFFFFF"
+                  fontSize={sliceCount > 22 ? '6.5' : sliceCount > 14 ? '7.5' : '9'}
+                  fontWeight="700"
+                  letterSpacing="0.03em"
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  transform={`rotate(${midA - 90} ${textPos.x} ${textPos.y})`}
+                >
+                  {displayLabel.toUpperCase()}
+                </text>
+              )}
+            </g>
+          );
+        })}
 
-      {Array.from({ length: 8 }).map((_, i) => {
-        const stud = polarToCartesian(200, 200, 178, i * 45);
-        return (
-          <circle
-            key={i}
-            cx={stud.x}
-            cy={stud.y}
-            r="3.2"
-            fill="#FBBF24"
-            stroke="#78350F"
-            strokeWidth="0.9"
-          />
-        );
-      })}
-    </>
-  );
-});
+        {Array.from({ length: 8 }).map((_, i) => {
+          const stud = polarToCartesian(200, 200, 178, i * 45);
+          return (
+            <circle
+              key={i}
+              cx={stud.x}
+              cy={stud.y}
+              r="3.2"
+              fill={isKpfs ? (i % 2 === 0 ? '#0DC0E8' : '#04D99D') : '#FBBF24'}
+              stroke={isKpfs ? '#071126' : '#78350F'}
+              strokeWidth="0.95"
+            />
+          );
+        })}
+      </>
+    );
+  }
+);
 WheelSlices.displayName = 'WheelSlices';
 
 interface CasinoRouletteWheelDiscProps {
@@ -244,6 +265,7 @@ interface CasinoRouletteWheelDiscProps {
   ballTranslateRef?: React.Ref<SVGGElement>;
   winnerIndex: number;
   highlightWinner: boolean;
+  wheelTheme?: RouletteThemeId;
   sizeClass?: string;
 }
 
@@ -254,43 +276,103 @@ export const CasinoRouletteWheelDisc: React.FC<CasinoRouletteWheelDiscProps> = (
   ballTranslateRef,
   winnerIndex,
   highlightWinner,
+  wheelTheme = DEFAULT_ROULETTE_THEME,
   sizeClass = 'w-[340px] h-[340px] sm:w-[440px] sm:h-[440px] lg:w-[490px] lg:h-[490px]',
 }) => {
   const safeSlots = useMemo(
     () => (slots.length > 0 ? slots : buildPreviewRouletteSlots([], 'all', 'All')),
     [slots]
   );
+  const uid = useId().replace(/:/g, '_');
+  const turretGradId = `kpfsTurret_${uid}`;
+  const rimGradId = `kpfsRim_${uid}`;
+  const cobaltGradId = `kpfsCobalt_${uid}`;
+  const cyanMintGradId = `kpfsCyanMint_${uid}`;
+  const hubTextGradId = `kpfsHubText_${uid}`;
+  const isKpfs = wheelTheme === 'kpfs';
 
   return (
     <div
       data-keep-dark="true"
       className={`relative mx-auto flex items-center justify-center select-none ${sizeClass}`}
     >
-      {/* Top Golden Diamond Pointer */}
+      {/* Top Diamond Pointer */}
       <div className="pointer-events-none absolute -top-2.5 left-1/2 z-30 -translate-x-1/2">
         <div
-          className="h-0 w-0 border-l-[13px] border-r-[13px] border-t-[24px] border-l-transparent border-r-transparent border-t-amber-400"
-          style={{ filter: 'drop-shadow(0 0 10px rgba(245,158,11,0.95))' }}
+          className={`h-0 w-0 border-l-[13px] border-r-[13px] border-t-[24px] border-l-transparent border-r-transparent ${
+            isKpfs ? 'border-t-[#04D99D]' : 'border-t-amber-400'
+          }`}
+          style={{
+            filter: isKpfs
+              ? 'drop-shadow(0 0 11px rgba(4,217,157,0.95))'
+              : 'drop-shadow(0 0 10px rgba(245,158,11,0.95))',
+          }}
         />
       </div>
 
-      {/* Unboxed Direct Circular Casino Wheel (GPU-composited rotor & ball layers) */}
-      <div className="relative h-full w-full rounded-full border-[7px] border-amber-500/55 bg-gradient-to-br from-slate-900 via-[#090D16] to-slate-950 p-2.5 shadow-[0_24px_80px_rgba(0,0,0,0.65),inset_0_0_28px_rgba(245,158,11,0.28)]">
+      {/* Unboxed Direct Circular Wheel (GPU-composited rotor & ball layers) */}
+      <div
+        className={`relative h-full w-full rounded-full border-[7px] p-2.5 ${
+          isKpfs
+            ? 'border-[#0DC0E8]/70 bg-gradient-to-br from-[#142552] via-[#09132B] to-[#060A14] shadow-[0_24px_80px_rgba(6,10,20,0.8),0_0_44px_rgba(13,192,232,0.26),inset_0_0_30px_rgba(4,217,157,0.24)]'
+            : 'border-amber-500/55 bg-gradient-to-br from-slate-900 via-[#090D16] to-slate-950 shadow-[0_24px_80px_rgba(0,0,0,0.65),inset_0_0_28px_rgba(245,158,11,0.28)]'
+        }`}
+      >
         <div className="relative h-full w-full">
           {/* Layer 1: Static Outer Track & Rim */}
           <svg viewBox="0 0 400 400" className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
-            <circle cx="200" cy="200" r="196" fill="#070B14" stroke="#F59E0B" strokeWidth="2.5" strokeOpacity="0.65" />
-            <circle cx="200" cy="200" r="184" fill="none" stroke="#94A3B8" strokeWidth="1" strokeOpacity="0.22" />
+            <defs>
+              <linearGradient id={rimGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#3851A1" />
+                <stop offset="50%" stopColor="#0DC0E8" />
+                <stop offset="100%" stopColor="#04D99D" />
+              </linearGradient>
+            </defs>
+            <circle
+              cx="200"
+              cy="200"
+              r="196"
+              fill={isKpfs ? '#071126' : '#070B14'}
+              stroke={isKpfs ? `url(#${rimGradId})` : '#F59E0B'}
+              strokeWidth={isKpfs ? '3' : '2.5'}
+              strokeOpacity={isKpfs ? '0.9' : '0.65'}
+            />
+            <circle
+              cx="200"
+              cy="200"
+              r="184"
+              fill="none"
+              stroke={isKpfs ? '#0DC0E8' : '#94A3B8'}
+              strokeWidth="1"
+              strokeOpacity={isKpfs ? '0.35' : '0.22'}
+            />
           </svg>
 
-          {/* Layer 2: GPU-Composited Rotating Black & Red Pockets Disc */}
+          {/* Layer 2: GPU-Composited Rotating Pockets Disc */}
           <div
             ref={rotorRef}
             style={{ willChange: 'transform', transformOrigin: '50% 50%' }}
             className="pointer-events-none absolute inset-0"
           >
             <svg viewBox="0 0 400 400" className="h-full w-full overflow-visible">
-              <WheelSlices slots={safeSlots} winnerIndex={winnerIndex} highlightWinner={highlightWinner} />
+              <defs>
+                <radialGradient id={cobaltGradId} cx="50%" cy="50%" r="55%">
+                  <stop offset="25%" stopColor="#24377A" />
+                  <stop offset="100%" stopColor="#3851A1" />
+                </radialGradient>
+                <radialGradient id={cyanMintGradId} cx="50%" cy="50%" r="55%">
+                  <stop offset="25%" stopColor="#046E5A" />
+                  <stop offset="100%" stopColor="#0B82A6" />
+                </radialGradient>
+              </defs>
+              <WheelSlices
+                slots={safeSlots}
+                winnerIndex={winnerIndex}
+                highlightWinner={highlightWinner}
+                wheelTheme={wheelTheme}
+                cobaltGradId={cobaltGradId}
+                cyanMintGradId={cyanMintGradId}
+              />
             </svg>
           </div>
 
@@ -303,21 +385,49 @@ export const CasinoRouletteWheelDisc: React.FC<CasinoRouletteWheelDiscProps> = (
             <svg viewBox="0 0 400 400" className="h-full w-full overflow-visible">
               <g ref={ballTranslateRef}>
                 <circle cx="201.5" cy="202" r="6.8" fill="rgba(0,0,0,0.55)" />
-                <circle cx="200" cy="200" r="6.2" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="1.2" />
+                <circle
+                  cx="200"
+                  cy="200"
+                  r="6.2"
+                  fill={isKpfs ? '#FFFFFF' : '#F8FAFC'}
+                  stroke={isKpfs ? '#0DC0E8' : '#CBD5E1'}
+                  strokeWidth={isKpfs ? '1.4' : '1.2'}
+                />
                 <circle cx="198.2" cy="198.2" r="2" fill="#FFFFFF" />
               </g>
             </svg>
           </div>
 
-          {/* Layer 4: Static Center Metallic Turret & KPFS Gold Hub */}
+          {/* Layer 4: Static Center Metallic Turret & KPFS Hub */}
           <svg viewBox="0 0 400 400" className="pointer-events-none absolute inset-0 z-20 h-full w-full overflow-visible">
-            <circle cx="200" cy="200" r="64" fill="#0B111E" stroke="#F59E0B" strokeWidth="3" />
-            <circle cx="200" cy="200" r="52" fill="url(#kpfsGoldTurret)" opacity="0.24" />
-            <circle cx="200" cy="200" r="44" fill="#090D16" stroke="#FBBF24" strokeWidth="1.4" strokeOpacity="0.65" />
+            <circle
+              cx="200"
+              cy="200"
+              r="64"
+              fill={isKpfs ? '#09142E' : '#0B111E'}
+              stroke={isKpfs ? `url(#${rimGradId})` : '#F59E0B'}
+              strokeWidth="3"
+            />
+            <circle
+              cx="200"
+              cy="200"
+              r="52"
+              fill={`url(#${turretGradId})`}
+              opacity={isKpfs ? '0.28' : '0.24'}
+            />
+            <circle
+              cx="200"
+              cy="200"
+              r="44"
+              fill={isKpfs ? '#060D1E' : '#090D16'}
+              stroke={isKpfs ? '#0DC0E8' : '#FBBF24'}
+              strokeWidth="1.4"
+              strokeOpacity={isKpfs ? '0.8' : '0.65'}
+            />
             <text
               x="200"
               y="194"
-              fill="#FBBF24"
+              fill={isKpfs ? `url(#${hubTextGradId})` : '#FBBF24'}
               fontSize="14"
               fontWeight="900"
               letterSpacing="0.16em"
@@ -328,7 +438,7 @@ export const CasinoRouletteWheelDisc: React.FC<CasinoRouletteWheelDiscProps> = (
             <text
               x="200"
               y="211"
-              fill="#94A3B8"
+              fill={isKpfs ? '#A5F3FC' : '#94A3B8'}
               fontSize="7.5"
               fontWeight="700"
               letterSpacing="0.14em"
@@ -338,10 +448,15 @@ export const CasinoRouletteWheelDisc: React.FC<CasinoRouletteWheelDiscProps> = (
             </text>
 
             <defs>
-              <radialGradient id="kpfsGoldTurret">
-                <stop offset="0%" stopColor="#FBBF24" />
-                <stop offset="100%" stopColor="#B45309" />
+              <radialGradient id={turretGradId}>
+                <stop offset="0%" stopColor={isKpfs ? '#0DC0E8' : '#FBBF24'} />
+                <stop offset="100%" stopColor={isKpfs ? '#3851A1' : '#B45309'} />
               </radialGradient>
+              <linearGradient id={hubTextGradId} x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#60A5FA" />
+                <stop offset="50%" stopColor="#0DC0E8" />
+                <stop offset="100%" stopColor="#04D99D" />
+              </linearGradient>
             </defs>
           </svg>
         </div>
@@ -364,6 +479,7 @@ interface CenterCasinoRouletteStageProps {
   players: Player[];
   currency: string;
   soundEnabled: boolean;
+  wheelTheme?: RouletteThemeId;
   serverNow?: string | null;
   canFinalizeOpen?: boolean;
   finalizeDelayOffsetMs?: number;
@@ -454,6 +570,7 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
   players,
   currency,
   soundEnabled,
+  wheelTheme = DEFAULT_ROULETTE_THEME,
   serverNow,
   canFinalizeOpen = false,
   finalizeDelayOffsetMs = 0,
@@ -466,6 +583,9 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
   onSpin,
   spinningRequest = false,
 }) => {
+  const isKpfsTheme = wheelTheme === 'kpfs';
+  const wheelThemeRef = useRef<RouletteThemeId>(wheelTheme);
+  wheelThemeRef.current = wheelTheme;
   const [phase, setPhase] = useState<'idle' | 'spinning' | 'landed'>('idle');
   const [isDraggingWheel, setIsDraggingWheel] = useState(false);
   const [funSpinActive, setFunSpinActive] = useState(false);
@@ -847,7 +967,10 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
             particleCount: 55,
             spread: 65,
             origin: { y: 0.52 },
-            colors: ['#DC2626', '#090D16', '#F59E0B', '#F8FAFC'],
+            colors:
+              wheelThemeRef.current === 'kpfs'
+                ? ['#3851A1', '#0DC0E8', '#04D99D', '#FFFFFF']
+                : ['#DC2626', '#090D16', '#F59E0B', '#F8FAFC'],
           });
           funResetTimerRef.current = window.setTimeout(() => {
             funSpinActiveRef.current = false;
@@ -1245,7 +1368,10 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
               particleCount: 85,
               spread: 75,
               origin: { y: 0.52 },
-              colors: ['#DC2626', '#090D16', '#F59E0B', '#F8FAFC'],
+              colors:
+                wheelThemeRef.current === 'kpfs'
+                  ? ['#3851A1', '#0DC0E8', '#04D99D', '#FFFFFF']
+                  : ['#DC2626', '#090D16', '#F59E0B', '#F8FAFC'],
             });
           }
 
@@ -1490,6 +1616,7 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
             ballTranslateRef={ballTranslateRef}
             winnerIndex={funSpinActive ? funWinnerIdx : winnerIndex}
             highlightWinner={phase !== 'idle' && !isArmingActive}
+            wheelTheme={wheelTheme}
             sizeClass={
               mode === 'projector' || mode === 'operator'
                 ? 'w-[340px] h-[340px] sm:w-[420px] sm:h-[420px] lg:w-[460px] lg:h-[460px]'
@@ -1507,18 +1634,24 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.92 }}
               transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-              className="glass-card absolute z-30 mx-auto w-[92%] max-w-md rounded-3xl border border-amber-400/50 p-6 shadow-[0_32px_90px_rgba(0,0,0,0.65)]"
+              className={`glass-card absolute z-30 mx-auto w-[92%] max-w-md rounded-3xl border p-6 shadow-[0_32px_90px_rgba(0,0,0,0.65)] ${
+                isKpfsTheme ? 'border-[#0DC0E8]/55' : 'border-amber-400/50'
+              }`}
             >
               <div className="flex flex-col items-center text-center">
                 <div
                   className={`mb-3 inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-[11px] font-black uppercase tracking-[0.18em] ${
-                    winner.pocketColor === 'red'
-                      ? 'border border-red-500/45 bg-red-600/20 text-red-400'
-                      : 'border border-slate-500/45 bg-slate-900/75 text-slate-100'
+                    isKpfsTheme
+                      ? 'border border-[#0DC0E8]/45 bg-[#3851A1]/25 text-[#0DC0E8]'
+                      : winner.pocketColor === 'red'
+                        ? 'border border-red-500/45 bg-red-600/20 text-red-400'
+                        : 'border border-slate-500/45 bg-slate-900/75 text-slate-100'
                   }`}
                 >
-                  <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                  {winner.pocketColor} Pocket #{winner.pocketNumber} Selected
+                  <Sparkles className={`h-3.5 w-3.5 ${isKpfsTheme ? 'text-[#04D99D]' : 'text-amber-400'}`} />
+                  {isKpfsTheme
+                    ? `KPFS Pocket #${winner.pocketNumber} Selected`
+                    : `${winner.pocketColor} Pocket #${winner.pocketNumber} Selected`}
                 </div>
 
                 <PlayerAvatar
@@ -1528,7 +1661,9 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
                     photoUrl: winner.photoUrl ?? undefined,
                   }}
                   size="xl"
-                  className="mb-3 shadow-2xl ring-2 ring-amber-400/40"
+                  className={`mb-3 shadow-2xl ring-2 ${
+                    isKpfsTheme ? 'ring-[#0DC0E8]/55' : 'ring-amber-400/40'
+                  }`}
                 />
 
                 <h2 className="font-display text-3xl font-black uppercase tracking-tight sm:text-4xl">
@@ -1542,7 +1677,11 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                     Base Price
                   </div>
-                  <div className="font-display text-2xl font-extrabold text-amber-400">
+                  <div
+                    className={`font-display text-2xl font-extrabold ${
+                      isKpfsTheme ? 'text-[#0DC0E8]' : 'text-amber-400'
+                    }`}
+                  >
                     {formatCurrency(winner.basePrice, currency)}
                   </div>
                 </div>
@@ -1605,7 +1744,11 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
           </button>
         </div>
       ) : (
-        <div className="glass-panel relative z-10 mt-5 inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+        <div
+          className={`glass-panel relative z-10 mt-5 inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-bold uppercase tracking-wider ${
+            isKpfsTheme ? 'border-[#0DC0E8]/35 text-[#0DC0E8]' : 'text-amber-300'
+          }`}
+        >
           <Disc3
             className={`h-4 w-4 ${phase === 'spinning' || funSpinActive || isArmingActive ? 'animate-spin' : ''}`}
           />

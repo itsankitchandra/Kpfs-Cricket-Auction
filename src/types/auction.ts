@@ -1,17 +1,23 @@
 import type { BudgetConfig, PlayerCategory } from '../utils/calc';
 import {
+  DEFAULT_ROULETTE_THEME,
+  ROULETTE_THEME_IDS,
   WELCOME_THEME_IDS,
   type EventProfile,
+  type RouletteThemeId,
   type WelcomeAnimationIntensity,
   type WelcomeAnimationStyle,
   type WelcomeThemeStyleId,
 } from '../utils/welcomeConfig';
 
 export {
+  DEFAULT_ROULETTE_THEME,
+  ROULETTE_THEME_IDS,
   WELCOME_THEME_IDS,
   type BudgetConfig,
   type PlayerCategory,
   type EventProfile,
+  type RouletteThemeId,
   type WelcomeAnimationIntensity,
   type WelcomeAnimationStyle,
   type WelcomeThemeStyleId,
