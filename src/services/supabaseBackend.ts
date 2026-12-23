@@ -236,34 +236,75 @@ function mapRegistration(row: Record<string, unknown>): PlayerRegistration {
 class SupabaseBackend implements AuctionBackendAdapter {
   readonly mode = 'supabase' as const;
 
+  private readonly localSenderId = `kpfs_${Math.random().toString(36).slice(2, 10)}`;
   private rouletteMirrorChannel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
   private rouletteMirrorJoined = false;
+  private rouletteReconnectTimer: number | null = null;
+  private rouletteLocalChannel: BroadcastChannel | null = null;
   private pendingRoulettePayload: RoulettePreviewSyncPayload | null = null;
   private rouletteSyncListeners = new Set<(payload: RoulettePreviewSyncPayload) => void>();
 
+  private normalizePreviewPayload(raw: Partial<RoulettePreviewSyncPayload>): RoulettePreviewSyncPayload {
+    return {
+      senderId: raw.senderId,
+      pocketFilter: raw.pocketFilter ?? 'all',
+      roleFilter: raw.roleFilter ?? 'All',
+      dragDeg: Number(raw.dragDeg ?? 0),
+      baseWheelDeg: raw.baseWheelDeg !== undefined ? Number(raw.baseWheelDeg) : undefined,
+      wheelAngle: raw.wheelAngle !== undefined ? Number(raw.wheelAngle) : undefined,
+      ballAngle: raw.ballAngle !== undefined ? Number(raw.ballAngle) : undefined,
+      isDragging: Boolean(raw.isDragging),
+      idleAnchorWheel: raw.idleAnchorWheel !== undefined ? Number(raw.idleAnchorWheel) : undefined,
+      idleAnchorBall: raw.idleAnchorBall !== undefined ? Number(raw.idleAnchorBall) : undefined,
+      anchorServerMs: raw.anchorServerMs !== undefined ? Number(raw.anchorServerMs) : undefined,
+      armSpin: raw.armSpin ?? null,
+      cancelArm: Boolean(raw.cancelArm),
+      funSpin: raw.funSpin ?? null,
+      liveSpin: raw.liveSpin ?? null,
+    };
+  }
+
+  private dispatchMirrorPayload(payload: RoulettePreviewSyncPayload) {
+    if (payload.senderId && payload.senderId === this.localSenderId) return;
+    for (const listener of this.rouletteSyncListeners) {
+      listener(payload);
+    }
+  }
+
+  private ensureLocalBroadcastChannel() {
+    if (typeof BroadcastChannel === 'undefined') return null;
+    if (this.rouletteLocalChannel) return this.rouletteLocalChannel;
+    try {
+      const bc = new BroadcastChannel('kpfs_roulette_mirror');
+      bc.onmessage = (ev: MessageEvent) => {
+        if (!ev.data || typeof ev.data !== 'object') return;
+        this.dispatchMirrorPayload(this.normalizePreviewPayload(ev.data as Partial<RoulettePreviewSyncPayload>));
+      };
+      this.rouletteLocalChannel = bc;
+      return bc;
+    } catch {
+      return null;
+    }
+  }
+
   private ensureRouletteMirrorChannel() {
     const client = this.requireClient();
+    this.ensureLocalBroadcastChannel();
     if (this.rouletteMirrorChannel) return this.rouletteMirrorChannel;
+
+    if (this.rouletteReconnectTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.rouletteReconnectTimer);
+      this.rouletteReconnectTimer = null;
+    }
 
     this.rouletteMirrorJoined = false;
     const channel = client
       .channel('kpfs_roulette_live_mirror', {
-        config: { broadcast: { self: false } },
+        config: { broadcast: { self: false, ack: false } },
       })
       .on('broadcast', { event: 'wheel_sync' }, ({ payload }) => {
         if (!payload || typeof payload !== 'object') return;
-        const p = payload as Partial<RoulettePreviewSyncPayload>;
-        const normalized: RoulettePreviewSyncPayload = {
-          pocketFilter: p.pocketFilter ?? 'all',
-          roleFilter: p.roleFilter ?? 'All',
-          dragDeg: Number(p.dragDeg ?? 0),
-          baseWheelDeg: p.baseWheelDeg !== undefined ? Number(p.baseWheelDeg) : undefined,
-          funSpin: p.funSpin ?? null,
-          liveSpin: p.liveSpin ?? null,
-        };
-        for (const listener of this.rouletteSyncListeners) {
-          listener(normalized);
-        }
+        this.dispatchMirrorPayload(this.normalizePreviewPayload(payload as Partial<RoulettePreviewSyncPayload>));
       })
       .subscribe((status) => {
         if (this.rouletteMirrorChannel !== channel) return;
@@ -281,6 +322,15 @@ class SupabaseBackend implements AuctionBackendAdapter {
         } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           this.rouletteMirrorJoined = false;
           this.rouletteMirrorChannel = null;
+          void client.removeChannel(channel);
+          if (this.rouletteSyncListeners.size > 0 && typeof window !== 'undefined') {
+            this.rouletteReconnectTimer = window.setTimeout(() => {
+              this.rouletteReconnectTimer = null;
+              if (this.rouletteSyncListeners.size > 0) {
+                this.ensureRouletteMirrorChannel();
+              }
+            }, 650);
+          }
         }
       });
 
@@ -1015,6 +1065,18 @@ class SupabaseBackend implements AuctionBackendAdapter {
   }
 
   broadcastRoulettePreview(payload: RoulettePreviewSyncPayload): void {
+    const enriched: RoulettePreviewSyncPayload = {
+      ...payload,
+      senderId: this.localSenderId,
+    };
+
+    try {
+      const bc = this.ensureLocalBroadcastChannel();
+      bc?.postMessage(enriched);
+    } catch {
+      // Ignore BroadcastChannel errors
+    }
+
     try {
       const channel = this.ensureRouletteMirrorChannel();
       if (this.rouletteMirrorJoined) {
@@ -1022,10 +1084,10 @@ class SupabaseBackend implements AuctionBackendAdapter {
         void channel.send({
           type: 'broadcast',
           event: 'wheel_sync',
-          payload,
+          payload: enriched,
         });
       } else {
-        this.pendingRoulettePayload = payload;
+        this.pendingRoulettePayload = enriched;
       }
     } catch {
       // Ignore broadcast errors when offline
@@ -1035,11 +1097,16 @@ class SupabaseBackend implements AuctionBackendAdapter {
   subscribeRoulettePreview(onSync: (payload: RoulettePreviewSyncPayload) => void): () => void {
     const client = this.requireClient();
     this.rouletteSyncListeners.add(onSync);
+    this.ensureLocalBroadcastChannel();
     this.ensureRouletteMirrorChannel();
 
     return () => {
       this.rouletteSyncListeners.delete(onSync);
       if (this.rouletteSyncListeners.size === 0 && this.rouletteMirrorChannel && !this.pendingRoulettePayload) {
+        if (this.rouletteReconnectTimer !== null && typeof window !== 'undefined') {
+          window.clearTimeout(this.rouletteReconnectTimer);
+          this.rouletteReconnectTimer = null;
+        }
         const ch = this.rouletteMirrorChannel;
         this.rouletteMirrorChannel = null;
         this.rouletteMirrorJoined = false;

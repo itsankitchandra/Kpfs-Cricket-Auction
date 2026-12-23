@@ -21,8 +21,22 @@ export interface RouletteFunSpinSync {
   spinId: string;
   chosenIdx: number;
   startAngle: number;
+  ballStartAngle?: number;
   dir: 1 | -1;
   turns?: number;
+  s0?: number;
+  startedAtMs: number;
+}
+
+export interface RouletteArmSpinSync {
+  txId: string;
+  slots: RouletteSlotItem[];
+  startAngle: number;
+  ballStartAngle: number;
+  dir: 1 | -1;
+  armVelDegPerSec: number;
+  ballArmVelDegPerSec: number;
+  turns: number;
   startedAtMs: number;
 }
 
@@ -31,16 +45,27 @@ export interface RouletteLiveSpinSync {
   playerId: string;
   slots?: RouletteSlotItem[];
   startAngle: number;
+  ballStartAngle?: number;
   dir: 1 | -1;
   turns?: number;
+  s0?: number;
   startedAtMs: number;
 }
 
 export interface RoulettePreviewSyncPayload {
+  senderId?: string;
   pocketFilter: 'all' | 'red' | 'black';
   roleFilter: 'All' | PlayerRole;
   dragDeg: number;
   baseWheelDeg?: number;
+  wheelAngle?: number;
+  ballAngle?: number;
+  isDragging?: boolean;
+  idleAnchorWheel?: number;
+  idleAnchorBall?: number;
+  anchorServerMs?: number;
+  armSpin?: RouletteArmSpinSync | null;
+  cancelArm?: boolean;
   funSpin?: RouletteFunSpinSync | null;
   liveSpin?: RouletteLiveSpinSync | null;
 }

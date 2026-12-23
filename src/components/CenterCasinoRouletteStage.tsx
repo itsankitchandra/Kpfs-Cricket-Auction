@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import { Disc3, Sparkles, Users } from 'lucide-react';
@@ -11,6 +11,7 @@ import {
 } from '../types/auction';
 import { auctionBackend } from '../services/backend';
 import {
+  RouletteArmSpinSync,
   RouletteFunSpinSync,
   RouletteLiveSpinSync,
 } from '../services/auctionBackend';
@@ -23,8 +24,15 @@ export const ROULETTE_POP_REVEAL_HOLD_MS = 1800;
 const FUN_LAND_HOLD_MS = 1400;
 const IDLE_DEG_PER_SEC = 10;
 const BG_CONT_DEG_PER_SEC = 42;
+const DEFAULT_S0 = 2.65;
 const TRACK_RADIUS = 183;
 const POCKET_RADIUS = 147;
+
+function shortestAngleDiffDeg(target: number, current: number): number {
+  let diff = ((target - current) % 360 + 540) % 360 - 180;
+  if (diff < -180) diff += 360;
+  return diff;
+}
 
 function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
@@ -233,9 +241,6 @@ interface CasinoRouletteWheelDiscProps {
   slots: RouletteSlotItem[];
   rotorRef?: React.Ref<SVGGElement>;
   ballRef?: React.Ref<SVGGElement>;
-  initialWheelAngle?: number;
-  initialBallAngle?: number;
-  initialBallRadius?: number;
   winnerIndex: number;
   highlightWinner: boolean;
   sizeClass?: string;
@@ -245,9 +250,6 @@ export const CasinoRouletteWheelDisc: React.FC<CasinoRouletteWheelDiscProps> = (
   slots,
   rotorRef,
   ballRef,
-  initialWheelAngle = 0,
-  initialBallAngle = 0,
-  initialBallRadius = TRACK_RADIUS,
   winnerIndex,
   highlightWinner,
   sizeClass = 'w-[340px] h-[340px] sm:w-[440px] sm:h-[440px] lg:w-[490px] lg:h-[490px]',
@@ -276,16 +278,13 @@ export const CasinoRouletteWheelDisc: React.FC<CasinoRouletteWheelDiscProps> = (
           <circle cx="200" cy="200" r="196" fill="#070B14" stroke="#F59E0B" strokeWidth="2.5" strokeOpacity="0.65" />
           <circle cx="200" cy="200" r="184" fill="none" stroke="#94A3B8" strokeWidth="1" strokeOpacity="0.22" />
 
-          {/* Rotating Black & Red Pockets (60fps direct SVG transform ref) */}
-          <g ref={rotorRef} transform={`rotate(${initialWheelAngle} 200 200)`}>
+          {/* Rotating Black & Red Pockets (exclusively driven by direct SVG DOM ref so React re-renders never reset frames) */}
+          <g ref={rotorRef}>
             <WheelSlices slots={safeSlots} winnerIndex={winnerIndex} highlightWinner={highlightWinner} />
           </g>
 
-          {/* Orbiting Ivory Roulette Ball (60fps direct SVG transform ref) */}
-          <g
-            ref={ballRef}
-            transform={`rotate(${initialBallAngle} 200 200) translate(0 ${-initialBallRadius})`}
-          >
+          {/* Orbiting Ivory Roulette Ball (exclusively driven by direct SVG DOM ref) */}
+          <g ref={ballRef}>
             <circle cx="201.5" cy="202" r="6.8" fill="rgba(0,0,0,0.55)" />
             <circle cx="200" cy="200" r="6.2" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="1.2" />
             <circle cx="198.2" cy="198.2" r="2" fill="#FFFFFF" />
@@ -364,25 +363,48 @@ interface CenterCasinoRouletteStageProps {
 function computePhysicsFrame(params: {
   t: number;
   startWheel: number;
+  startBall: number;
   totalRotorDelta: number;
   targetSliceCenter: number;
   dir: 1 | -1;
+  s0?: number;
 }): { wheelAngle: number; ballAngle: number; ballRadius: number } {
-  const { t, startWheel, totalRotorDelta, targetSliceCenter, dir } = params;
-  // Realistic casino wheel rotor inertia
-  const rotorEase = 1 - Math.pow(1 - t, 2.65);
+  const {
+    t,
+    startWheel,
+    startBall,
+    totalRotorDelta,
+    targetSliceCenter,
+    dir,
+    s0: rawS0 = DEFAULT_S0,
+  } = params;
+
+  // Monotonic C^1 Hermite stop curve (exact velocity s0 at t=0, smooth zero-velocity stop at t=1)
+  const s0 = Math.min(2.75, Math.max(0.6, rawS0));
+  const omt = 1 - t;
+  const rotorEase = 1 - omt * omt * omt + (s0 - 3) * t * omt * omt;
   const currentWheel = startWheel + totalRotorDelta * rotorEase;
 
-  // Ball captures into pocket at t = 0.84 after counter-rotating along the outer wooden track
+  // Ball orbits opposite to rotor on outer mahogany track and captures at t = 0.84 into exact target pocket
   const captureT = 0.84;
-  const ballCaptureWheel = startWheel + totalRotorDelta * (1 - Math.pow(1 - captureT, 2.65));
+  const omtC = 1 - captureT;
+  const captureEase = 1 - omtC * omtC * omtC + (s0 - 3) * captureT * omtC * omtC;
+  const ballCaptureWheel = startWheel + totalRotorDelta * captureEase;
   const ballCaptureAngle = ballCaptureWheel + targetSliceCenter;
-  const ballStartAngle = ballCaptureAngle - dir * (9 * 360);
+
+  // Continuous phase from startBall -> ballCaptureAngle (mod 360) with 8+ opposite revolutions (zero angle snap at handoff)
+  const ballEndMod = ((ballCaptureAngle % 360) + 360) % 360;
+  const ballStartMod = ((startBall % 360) + 360) % 360;
+  const ballRem =
+    dir === 1
+      ? (((ballStartMod - ballEndMod) % 360) + 360) % 360
+      : (((ballEndMod - ballStartMod) % 360) + 360) % 360;
+  const ballTotalDelta = -dir * (8 * 360 + ballRem);
 
   if (t < captureT) {
     const trackT = t / captureT;
-    const ballEase = 1 - Math.pow(1 - trackT, 2.8);
-    const curBallAngle = ballStartAngle + (ballCaptureAngle - ballStartAngle) * ballEase;
+    const ballEase = 1 - Math.pow(1 - trackT, 2.75);
+    const curBallAngle = startBall + ballTotalDelta * ballEase;
     if (t < 0.52) {
       return { wheelAngle: currentWheel, ballAngle: curBallAngle, ballRadius: TRACK_RADIUS };
     }
@@ -397,9 +419,10 @@ function computePhysicsFrame(params: {
 
   const settleT = (t - captureT) / (1 - captureT);
   const settleBounce = Math.abs(Math.sin(settleT * Math.PI * 2.2)) * 3.8 * (1 - settleT);
+  const pocketRattle = Math.sin(settleT * Math.PI * 3) * 2.2 * (1 - settleT);
   return {
     wheelAngle: currentWheel,
-    ballAngle: currentWheel + targetSliceCenter,
+    ballAngle: currentWheel + targetSliceCenter + pocketRattle,
     ballRadius: POCKET_RADIUS + settleBounce,
   };
 }
@@ -429,8 +452,9 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
   const [mirroredPocketFilter, setMirroredPocketFilter] = useState<'all' | 'red' | 'black'>('all');
   const [mirroredRoleFilter, setMirroredRoleFilter] = useState<'All' | PlayerRole>('All');
   const [instantLiveSpin, setInstantLiveSpin] = useState<RouletteLiveSpinSync | null>(null);
+  const [armingSpin, setArmingSpin] = useState<RouletteArmSpinSync | null>(null);
 
-  // Direct SVG transform DOM refs for zero-React-rerender 60fps smooth spinning
+  // Direct SVG transform DOM refs for zero-React-rerender 60/120fps smooth spinning
   const rotorRef = useRef<SVGGElement | null>(null);
   const ballRef = useRef<SVGGElement | null>(null);
   const wheelAngleRef = useRef<number>(0);
@@ -449,8 +473,14 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
     }
   }, []);
 
-  // Keep synced server clock offset when serverNow is provided (Captains)
+  useLayoutEffect(() => {
+    applyWheelVisual(wheelAngleRef.current, ballAngleRef.current, ballRadiusRef.current);
+  }, [applyWheelVisual]);
+
+  // Accurate shared clock calibration across Operator, Projector, Admin, and Captains (/api/server-time + serverNow)
   const clockOffsetMsRef = useRef<number>(0);
+  const getSyncedServerMs = useCallback(() => Date.now() + clockOffsetMsRef.current, []);
+
   useEffect(() => {
     if (!serverNow) return;
     const serverMs = new Date(serverNow).getTime();
@@ -459,13 +489,69 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
     }
   }, [serverNow]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const calibrateClock = async () => {
+      let bestRtt = Infinity;
+      let bestOffset = clockOffsetMsRef.current;
+      for (let sample = 0; sample < 2; sample += 1) {
+        if (cancelled) return;
+        try {
+          const t0Perf = performance.now();
+          const resp = await fetch('/api/server-time', { cache: 'no-store' });
+          const t1Perf = performance.now();
+          const t1Wall = Date.now();
+          if (!resp.ok) continue;
+          const json = (await resp.json()) as { serverMs?: number };
+          if (typeof json.serverMs === 'number' && Number.isFinite(json.serverMs)) {
+            const rtt = Math.max(0, t1Perf - t0Perf);
+            if (rtt < bestRtt) {
+              bestRtt = rtt;
+              bestOffset = json.serverMs + rtt / 2 - t1Wall;
+            }
+          }
+        } catch {
+          // Ignore offline calibration error
+        }
+      }
+      if (!cancelled && Number.isFinite(bestOffset)) {
+        clockOffsetMsRef.current = bestOffset;
+      }
+    };
+
+    void calibrateClock();
+    const timer = window.setInterval(() => {
+      void calibrateClock();
+    }, 45000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
 
-  // Animation & gesture tracking refs
+  // Animation, arming & sync tracking refs
   const activeSpinIdRef = useRef<string | null>(null);
+  const activeSpinSourceSigRef = useRef<string | null>(null);
+  const activeLiveTimelineRef = useRef<{
+    spinId: string;
+    startWheel: number;
+    startBall: number;
+    totalRotorDelta: number;
+    targetSliceCenter: number;
+    dir: 1 | -1;
+    s0: number;
+    startedAtMs: number;
+    targetEndWheel: number;
+  } | null>(null);
   const liveSpinMetaMapRef = useRef<Map<string, RouletteLiveSpinSync>>(new Map());
   const liveSpinRafRef = useRef<number>(0);
+  const dbFallbackTimerRef = useRef<number>(0);
+  const pulseTimersRef = useRef<number[]>([]);
+  const armRafRef = useRef<number>(0);
+  const armSpinRef = useRef<RouletteArmSpinSync | null>(null);
   const funSpinRafRef = useRef<number>(0);
   const funResetTimerRef = useRef<number>(0);
   const lastFunSpinIdRef = useRef<string | null>(null);
@@ -473,6 +559,8 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
   const mountedAtRef = useRef<number>(Date.now());
   const lastIdleFrameRef = useRef<number>(performance.now());
   const lastMirrorSendRef = useRef<number>(0);
+  const remoteDragUntilPerfRef = useRef<number>(0);
+  const remoteIdleAnchorRef = useRef<{ wheel: number; ball: number; serverMs: number } | null>(null);
 
   // Touch / Mouse drag gesture refs (Operator only)
   const wheelBoxRef = useRef<HTMLDivElement | null>(null);
@@ -495,7 +583,7 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
     return pool.length * 131 + elig.length * 37;
   }, [players]);
 
-  const previewSlots = useMemo(
+  const rawPreviewSlots = useMemo(
     () =>
       buildPreviewRouletteSlots(
         players,
@@ -505,6 +593,16 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
       ),
     [players, effectivePocketFilter, effectiveRoleFilter, sharedShuffleSeed]
   );
+
+  // Stabilize previewSlots reference so poll updates never rebuild unchanged SVG wedges
+  const stablePreviewSlotsRef = useRef<RouletteSlotItem[]>(rawPreviewSlots);
+  const stablePreviewSigRef = useRef<string>('');
+  const nextPreviewSig = rawPreviewSlots.map((s) => `${s.id}:${s.pocketColor}:${s.name}`).join('|');
+  if (nextPreviewSig !== stablePreviewSigRef.current) {
+    stablePreviewSigRef.current = nextPreviewSig;
+    stablePreviewSlotsRef.current = rawPreviewSlots;
+  }
+  const previewSlots = stablePreviewSlotsRef.current;
 
   const previewSlotsRef = useRef(previewSlots);
   previewSlotsRef.current = previewSlots;
@@ -516,11 +614,27 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
   const effectivePlayerId = dbSpinValid
     ? stage.roulettePlayerId
     : instantLiveSpin?.playerId ?? null;
-  const effectiveLiveSlots = dbSpinValid ? dbSlots : instantLiveSpin?.slots ?? [];
+  const rawEffectiveLiveSlots = dbSpinValid ? dbSlots : instantLiveSpin?.slots ?? [];
+
+  // Stabilize live slots reference cleanly
+  const stableLiveSlotsRef = useRef<RouletteSlotItem[]>(rawEffectiveLiveSlots);
+  const stableLiveSigRef = useRef<string>('');
+  const nextLiveSig = `${effectiveSpinId ?? ''}|${rawEffectiveLiveSlots
+    .map((s) => `${s.id}:${s.pocketColor}`)
+    .join('|')}`;
+  if (nextLiveSig !== stableLiveSigRef.current) {
+    stableLiveSigRef.current = nextLiveSig;
+    stableLiveSlotsRef.current = rawEffectiveLiveSlots;
+  }
+  const effectiveLiveSlots = stableLiveSlotsRef.current;
+
   const isSpinActive = Boolean(effectiveSpinId && effectiveLiveSlots.length > 0);
+  const isArmingActive = Boolean(armingSpin && !isSpinActive);
 
   const isSpinActiveRef = useRef(isSpinActive);
   isSpinActiveRef.current = isSpinActive;
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
 
   // Track which spinIds have been confirmed in Postgres so instantLiveSpin clears cleanly after reset
   const seenSpinInDbRef = useRef<Set<string>>(new Set());
@@ -534,14 +648,24 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
       stage.rouletteSpinId !== instantLiveSpin.spinId;
     const closedToStage = !stage.rouletteOpen && Boolean(stage.activePlayerId);
     const expiredFallback =
-      Date.now() - instantLiveSpin.startedAtMs >
+      getSyncedServerMs() - instantLiveSpin.startedAtMs >
       ROULETTE_SPIN_DURATION_MS + ROULETTE_POP_REVEAL_HOLD_MS + 3500;
     if (confirmedAndMovedOn || closedToStage || expiredFallback) {
       setInstantLiveSpin(null);
     }
-  }, [instantLiveSpin, stage.rouletteOpen, stage.rouletteSpinId, stage.activePlayerId]);
+  }, [
+    instantLiveSpin,
+    stage.rouletteOpen,
+    stage.rouletteSpinId,
+    stage.activePlayerId,
+    getSyncedServerMs,
+  ]);
 
-  const slots: RouletteSlotItem[] = isSpinActive ? effectiveLiveSlots : previewSlots;
+  const slots: RouletteSlotItem[] = isSpinActive
+    ? effectiveLiveSlots
+    : isArmingActive && armingSpin?.slots.length
+      ? armingSpin.slots
+      : previewSlots;
 
   const winnerIndex = useMemo(() => {
     if (!isSpinActive || slots.length === 0) return -1;
@@ -551,6 +675,63 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
 
   const winner = winnerIndex >= 0 ? slots[winnerIndex] : null;
 
+  const clearArmingState = useCallback(() => {
+    if (armRafRef.current) {
+      cancelAnimationFrame(armRafRef.current);
+      armRafRef.current = 0;
+    }
+    armSpinRef.current = null;
+    setArmingSpin(null);
+  }, []);
+
+  const runArmingAnimation = useCallback(
+    (arm: RouletteArmSpinSync) => {
+      if (isSpinActiveRef.current) return;
+      if (armSpinRef.current?.txId === arm.txId) return;
+
+      if (funSpinRafRef.current) cancelAnimationFrame(funSpinRafRef.current);
+      if (funResetTimerRef.current) window.clearTimeout(funResetTimerRef.current);
+      if (armRafRef.current) cancelAnimationFrame(armRafRef.current);
+      funSpinActiveRef.current = false;
+      setFunSpinActive(false);
+      setFunWinnerIdx(-1);
+
+      armSpinRef.current = arm;
+      setArmingSpin(arm);
+      setPhase('spinning');
+
+      const sliceAngle = 360 / Math.max(1, arm.slots.length);
+      let lastTickStep = -1;
+
+      const stepArm = () => {
+        const currentArm = armSpinRef.current;
+        if (!currentArm || currentArm.txId !== arm.txId || isSpinActiveRef.current) return;
+        const elapsedMs = getSyncedServerMs() - currentArm.startedAtMs;
+        // Safety guard: never allow an orphaned arming phase to spin indefinitely on disconnect
+        if (elapsedMs > 7000) {
+          clearArmingState();
+          setPhase('idle');
+          return;
+        }
+        const elapsedSec = Math.max(0, elapsedMs / 1000);
+        const curWheel = currentArm.startAngle + currentArm.armVelDegPerSec * elapsedSec;
+        const curBall = currentArm.ballStartAngle + currentArm.ballArmVelDegPerSec * elapsedSec;
+        applyWheelVisual(curWheel, curBall, TRACK_RADIUS);
+
+        const relTravel = Math.abs(curBall - curWheel);
+        const tickStep = Math.floor(relTravel / Math.max(12, sliceAngle * 0.95));
+        if (tickStep !== lastTickStep && tickStep > 0) {
+          lastTickStep = tickStep;
+          soundEngine.playRouletteTick(soundEnabledRef.current, 1.32);
+        }
+        armRafRef.current = requestAnimationFrame(stepArm);
+      };
+
+      armRafRef.current = requestAnimationFrame(stepArm);
+    },
+    [applyWheelVisual, getSyncedServerMs]
+  );
+
   const runFunSpinAnimation = useCallback(
     (funSpin: RouletteFunSpinSync) => {
       const funSlots = previewSlotsRef.current;
@@ -558,15 +739,21 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
       if (lastFunSpinIdRef.current === funSpin.spinId) return;
       lastFunSpinIdRef.current = funSpin.spinId;
 
+      clearArmingState();
       if (funSpinRafRef.current) cancelAnimationFrame(funSpinRafRef.current);
       if (funResetTimerRef.current) window.clearTimeout(funResetTimerRef.current);
 
       const startWheel = Number.isFinite(funSpin.startAngle)
         ? funSpin.startAngle
         : wheelAngleRef.current;
+      const startBall =
+        funSpin.ballStartAngle !== undefined && Number.isFinite(funSpin.ballStartAngle)
+          ? funSpin.ballStartAngle
+          : ballAngleRef.current;
       const safeIdx = ((funSpin.chosenIdx % funSlots.length) + funSlots.length) % funSlots.length;
       const dir: 1 | -1 = funSpin.dir === -1 ? -1 : 1;
       const turns = Math.max(4, Math.min(7, funSpin.turns ?? 5));
+      const s0 = funSpin.s0 ?? DEFAULT_S0;
       const sliceAngle = 360 / funSlots.length;
       const targetSliceCenter = safeIdx * sliceAngle + sliceAngle / 2;
       const desiredEndMod = (((360 - targetSliceCenter) % 360) + 360) % 360;
@@ -578,11 +765,6 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
 
       const totalRotorDelta = dir * (turns * 360 + extraDeg);
 
-      // Elapsed catch-up clamped safely so network jitter never cuts spin
-      const rawSkew = Date.now() + clockOffsetMsRef.current - funSpin.startedAtMs;
-      const initialElapsed = rawSkew >= 0 && rawSkew <= 1200 ? rawSkew : 40;
-      const localStartPerf = performance.now() - initialElapsed;
-
       let lastTickStep = -1;
       let jackpotPlayed = false;
 
@@ -591,17 +773,20 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
       setFunSpinActive(true);
       setPhase('spinning');
 
-      const stepFun = (nowMs: number) => {
-        const elapsed = Math.max(0, nowMs - localStartPerf);
-        const t = Math.min(1, elapsed / ROULETTE_SPIN_DURATION_MS);
+      const stepFun = () => {
+        const rawElapsed = getSyncedServerMs() - funSpin.startedAtMs;
+        const clampedElapsed = rawElapsed < -400 ? 0 : Math.max(0, rawElapsed);
+        const t = Math.min(1, clampedElapsed / ROULETTE_SPIN_DURATION_MS);
 
         if (t < 1) {
           const frame = computePhysicsFrame({
             t,
             startWheel,
+            startBall,
             totalRotorDelta,
             targetSliceCenter,
             dir,
+            s0,
           });
           applyWheelVisual(frame.wheelAngle, frame.ballAngle, frame.ballRadius);
 
@@ -617,9 +802,11 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
           const endFrame = computePhysicsFrame({
             t: 1,
             startWheel,
+            startBall,
             totalRotorDelta,
             targetSliceCenter,
             dir,
+            s0,
           });
           applyWheelVisual(endFrame.wheelAngle, endFrame.ballAngle, POCKET_RADIUS);
           setPhase('landed');
@@ -641,19 +828,28 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
 
       funSpinRafRef.current = requestAnimationFrame(stepFun);
     },
-    [applyWheelVisual]
+    [applyWheelVisual, clearArmingState, getSyncedServerMs]
   );
 
-  // Sync Realtime preview & instant spin broadcasts
+  // Operator idle anchor heartbeat so all viewers rest at exact same wheel degree
   useEffect(() => {
-    if (mode !== 'operator') return;
-    auctionBackend.broadcastRoulettePreview({
-      pocketFilter,
-      roleFilter,
-      dragDeg: 0,
-      baseWheelDeg: wheelAngleRef.current,
-    });
-  }, [mode, pocketFilter, roleFilter]);
+    if (mode !== 'operator') return undefined;
+    const sendAnchor = () => {
+      if (phaseRef.current !== 'idle' || pointerActiveRef.current || armSpinRef.current) return;
+      auctionBackend.broadcastRoulettePreview({
+        pocketFilter,
+        roleFilter,
+        dragDeg: 0,
+        cancelArm: true,
+        idleAnchorWheel: wheelAngleRef.current,
+        idleAnchorBall: ballAngleRef.current,
+        anchorServerMs: getSyncedServerMs(),
+      });
+    };
+    sendAnchor();
+    const timer = window.setInterval(sendAnchor, 900);
+    return () => window.clearInterval(timer);
+  }, [mode, pocketFilter, roleFilter, getSyncedServerMs]);
 
   useEffect(() => {
     if (mode === 'operator') return undefined;
@@ -663,27 +859,51 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
 
       if (payload.liveSpin) {
         liveSpinMetaMapRef.current.set(payload.liveSpin.spinId, payload.liveSpin);
+        clearArmingState();
         setInstantLiveSpin(payload.liveSpin);
         return;
       }
 
-      if (payload.funSpin && !isSpinActiveRef.current) {
+      if (payload.armSpin && !isSpinActiveRef.current) {
+        runArmingAnimation(payload.armSpin);
+        return;
+      }
+
+      if (payload.cancelArm && armSpinRef.current && !isSpinActiveRef.current) {
+        clearArmingState();
+        setPhase('idle');
+        return;
+      }
+
+      if (payload.funSpin && !isSpinActiveRef.current && !armSpinRef.current) {
         runFunSpinAnimation(payload.funSpin);
         return;
       }
 
-      if (!funSpinActiveRef.current && !isSpinActiveRef.current && Number.isFinite(payload.dragDeg)) {
-        // Mirror Operator's finger/mouse wheel drag live
-        if (payload.baseWheelDeg !== undefined && payload.dragDeg !== 0) {
-          applyWheelVisual(
-            payload.baseWheelDeg + payload.dragDeg,
-            ballAngleRef.current,
-            ballRadiusRef.current
-          );
-        }
+      if (armSpinRef.current || funSpinActiveRef.current || isSpinActiveRef.current) {
+        return;
+      }
+
+      if (payload.isDragging && payload.wheelAngle !== undefined) {
+        remoteDragUntilPerfRef.current = performance.now() + 450;
+        remoteIdleAnchorRef.current = null;
+        applyWheelVisual(
+          payload.wheelAngle,
+          payload.ballAngle ?? ballAngleRef.current,
+          TRACK_RADIUS
+        );
+        return;
+      }
+
+      if (payload.idleAnchorWheel !== undefined && payload.anchorServerMs !== undefined) {
+        remoteIdleAnchorRef.current = {
+          wheel: payload.idleAnchorWheel,
+          ball: payload.idleAnchorBall ?? ballAngleRef.current,
+          serverMs: payload.anchorServerMs,
+        };
       }
     });
-  }, [mode, applyWheelVisual, runFunSpinAnimation]);
+  }, [mode, applyWheelVisual, clearArmingState, runArmingAnimation, runFunSpinAnimation]);
 
   const eligibleCount = useMemo(
     () => players.filter((p) => p.status === 'available' || p.status === 'unsold').length,
@@ -692,189 +912,356 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
 
   const canRealSpin = allCaptainsReady && eligibleCount > 0;
   const canOperatorTouchSpin =
-    mode === 'operator' && phase === 'idle' && !funSpinActive && !spinningRequest;
+    mode === 'operator' &&
+    phase === 'idle' &&
+    !funSpinActive &&
+    !spinningRequest &&
+    !armingSpin;
 
   useEffect(() => {
+    const pulseTimers = pulseTimersRef.current;
     return () => {
       if (funSpinRafRef.current) cancelAnimationFrame(funSpinRafRef.current);
       if (funResetTimerRef.current) window.clearTimeout(funResetTimerRef.current);
       if (liveSpinRafRef.current) cancelAnimationFrame(liveSpinRafRef.current);
+      if (dbFallbackTimerRef.current) window.clearTimeout(dbFallbackTimerRef.current);
+      if (armRafRef.current) cancelAnimationFrame(armRafRef.current);
+      for (const tid of pulseTimers) window.clearTimeout(tid);
     };
   }, []);
 
-  const triggerRealSpin = async (dir: 1 | -1 = 1, turns = 5) => {
-    if (spinningRequest || phase !== 'idle' || funSpinActive) return;
+  const triggerRealSpin = async (dir: 1 | -1 = 1, turns = 5, flickSpeedDegPerSec = 0) => {
+    if (spinningRequest || phase !== 'idle' || funSpinActive || armSpinRef.current) return;
     const currentSlots = previewSlotsRef.current;
     const slotIds = currentSlots
       .map((s) => s.id)
       .filter((id) => Boolean(id) && !id.startsWith('preview-'));
-    const capturedStartAngle = wheelAngleRef.current;
 
-    const result = await onSpin?.(slotIds);
-    if (result && result.spinId) {
-      const meta: RouletteLiveSpinSync = {
-        spinId: result.spinId,
-        playerId: result.playerId,
-        slots: currentSlots,
-        startAngle: capturedStartAngle,
-        dir,
-        turns,
-        startedAtMs: Date.now() + clockOffsetMsRef.current,
-      };
-      liveSpinMetaMapRef.current.set(result.spinId, meta);
-      auctionBackend.broadcastRoulettePreview({
-        pocketFilter,
-        roleFilter,
-        dragDeg: 0,
-        liveSpin: meta,
-      });
-      setInstantLiveSpin(meta);
-    }
-  };
-
-  const triggerFunSpin = (dir: 1 | -1 = 1, turns = 5) => {
-    if (funSpinActive || phase !== 'idle') return;
-    const funSlots = previewSlotsRef.current;
-    if (funSlots.length === 0) return;
-
-    const payload: RouletteFunSpinSync = {
-      spinId: `fun_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      chosenIdx: Math.floor(Math.random() * funSlots.length),
-      startAngle: wheelAngleRef.current,
+    // Immediately launch continuous wheel momentum on Operator + Projector + Captains while Postgres RPC confirms winner
+    const txId = `arm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const armSpeedMag = Math.min(1080, Math.max(760, Math.abs(flickSpeedDegPerSec) || 840));
+    const armStartWheel = wheelAngleRef.current;
+    const armStartBall = ballAngleRef.current;
+    const armStartMs = getSyncedServerMs();
+    const armPayload: RouletteArmSpinSync = {
+      txId,
+      slots: currentSlots,
+      startAngle: armStartWheel,
+      ballStartAngle: armStartBall,
       dir,
+      armVelDegPerSec: dir * armSpeedMag,
+      ballArmVelDegPerSec: -dir * Math.max(1200, armSpeedMag * 1.45),
       turns,
-      startedAtMs: Date.now() + clockOffsetMsRef.current,
+      startedAtMs: armStartMs,
     };
 
+    runArmingAnimation(armPayload);
     auctionBackend.broadcastRoulettePreview({
       pocketFilter,
       roleFilter,
       dragDeg: 0,
-      funSpin: payload,
+      armSpin: armPayload,
     });
 
-    runFunSpinAnimation(payload);
+    const result = await onSpin?.(slotIds);
+    if (result && result.spinId) {
+      const commitMs = Math.max(armStartMs + 40, getSyncedServerMs());
+      const armElapsedSec = (commitMs - armStartMs) / 1000;
+      const handoffWheel = armStartWheel + armPayload.armVelDegPerSec * armElapsedSec;
+      const handoffBall = armStartBall + armPayload.ballArmVelDegPerSec * armElapsedSec;
+
+      const winIdx = Math.max(
+        0,
+        currentSlots.findIndex((s) => s.id === result.playerId)
+      );
+      const sliceAngle = 360 / Math.max(1, currentSlots.length);
+      const targetSliceCenter = winIdx * sliceAngle + sliceAngle / 2;
+      const desiredEndMod = (((360 - targetSliceCenter) % 360) + 360) % 360;
+      const startMod = ((handoffWheel % 360) + 360) % 360;
+      const extraDeg =
+        dir === 1
+          ? (((desiredEndMod - startMod) % 360) + 360) % 360
+          : (((startMod - desiredEndMod) % 360) + 360) % 360;
+      const totalDeg = turns * 360 + extraDeg;
+      const s0 = Math.min(
+        2.75,
+        Math.max(0.85, (armSpeedMag * (ROULETTE_SPIN_DURATION_MS / 1000)) / totalDeg)
+      );
+
+      const meta: RouletteLiveSpinSync = {
+        spinId: result.spinId,
+        playerId: result.playerId,
+        slots: currentSlots,
+        startAngle: handoffWheel,
+        ballStartAngle: handoffBall,
+        dir,
+        turns,
+        s0,
+        startedAtMs: commitMs,
+      };
+      liveSpinMetaMapRef.current.set(result.spinId, meta);
+      clearArmingState();
+      setInstantLiveSpin(meta);
+
+      const broadcastLock = () => {
+        auctionBackend.broadcastRoulettePreview({
+          pocketFilter,
+          roleFilter,
+          dragDeg: 0,
+          liveSpin: meta,
+        });
+      };
+      broadcastLock();
+      // Redundant sync pulses ensure late subscribers / Wi-Fi micro-blips lock onto the exact shared timeline
+      const t1 = window.setTimeout(broadcastLock, 100);
+      const t2 = window.setTimeout(broadcastLock, 260);
+      pulseTimersRef.current.push(t1, t2);
+    } else {
+      clearArmingState();
+      setPhase('idle');
+      auctionBackend.broadcastRoulettePreview({
+        pocketFilter,
+        roleFilter,
+        dragDeg: 0,
+        cancelArm: true,
+        idleAnchorWheel: wheelAngleRef.current,
+        idleAnchorBall: ballAngleRef.current,
+        anchorServerMs: getSyncedServerMs(),
+      });
+    }
   };
 
-  // Run Synchronized Live Spin across Operator, Projector, Admin, and Captains
-  useEffect(() => {
-    if (!isSpinActive || !effectiveSpinId || winnerIndex < 0) {
-      if (liveSpinRafRef.current) {
-        cancelAnimationFrame(liveSpinRafRef.current);
-        liveSpinRafRef.current = 0;
-      }
-      activeSpinIdRef.current = null;
-      if (!funSpinActiveRef.current) {
-        setPhase('idle');
-      }
-      return;
-    }
+  const triggerFunSpin = (dir: 1 | -1 = 1, turns = 5, flickSpeedDegPerSec = 0) => {
+    if (funSpinActive || phase !== 'idle' || armSpinRef.current) return;
+    const funSlots = previewSlotsRef.current;
+    if (funSlots.length === 0) return;
 
-    if (activeSpinIdRef.current === effectiveSpinId) {
-      return;
-    }
-    activeSpinIdRef.current = effectiveSpinId;
-
-    if (funSpinRafRef.current) cancelAnimationFrame(funSpinRafRef.current);
-    if (funResetTimerRef.current) window.clearTimeout(funResetTimerRef.current);
-    if (liveSpinRafRef.current) cancelAnimationFrame(liveSpinRafRef.current);
-    funSpinActiveRef.current = false;
-    setFunSpinActive(false);
-    setFunWinnerIdx(-1);
-
-    const syncedMeta = liveSpinMetaMapRef.current.get(effectiveSpinId);
-    const startWheel = syncedMeta?.startAngle ?? wheelAngleRef.current;
-    const dir: 1 | -1 = syncedMeta?.dir === -1 ? -1 : 1;
-    const turns = Math.max(4, Math.min(7, syncedMeta?.turns ?? 5));
-
-    const sliceAngle = 360 / slots.length;
-    const targetSliceCenter = winnerIndex * sliceAngle + sliceAngle / 2;
+    const chosenIdx = Math.floor(Math.random() * funSlots.length);
+    const sliceAngle = 360 / funSlots.length;
+    const targetSliceCenter = chosenIdx * sliceAngle + sliceAngle / 2;
+    const startWheel = wheelAngleRef.current;
     const desiredEndMod = (((360 - targetSliceCenter) % 360) + 360) % 360;
     const startMod = ((startWheel % 360) + 360) % 360;
     const extraDeg =
       dir === 1
         ? (((desiredEndMod - startMod) % 360) + 360) % 360
         : (((startMod - desiredEndMod) % 360) + 360) % 360;
+    const totalDeg = turns * 360 + extraDeg;
+    const flickVel = Math.abs(flickSpeedDegPerSec);
+    const s0 =
+      flickVel > 200
+        ? Math.min(2.75, Math.max(1.2, (flickVel * (ROULETTE_SPIN_DURATION_MS / 1000)) / totalDeg))
+        : DEFAULT_S0;
 
-    const totalRotorDelta = dir * (turns * 360 + extraDeg);
-    const targetEndWheel = startWheel + totalRotorDelta;
-
-    // Synchronize start offset using Realtime broadcast timestamp OR Postgres roulette_started_at
-    let initialElapsedMs = 0;
-    const syncedNow = Date.now() + clockOffsetMsRef.current;
-    if (syncedMeta?.startedAtMs) {
-      const lag = syncedNow - syncedMeta.startedAtMs;
-      if (lag >= 0 && lag <= ROULETTE_SPIN_DURATION_MS + ROULETTE_POP_REVEAL_HOLD_MS) {
-        initialElapsedMs = lag;
-      }
-    } else if (stage.rouletteStartedAt) {
-      const dbStartMs = new Date(stage.rouletteStartedAt).getTime();
-      if (Number.isFinite(dbStartMs)) {
-        const lag = syncedNow - dbStartMs;
-        const mountedJustNow = Date.now() - mountedAtRef.current < 1800;
-        if (lag >= 0 && (mountedJustNow || lag <= 2400)) {
-          initialElapsedMs = Math.min(lag, ROULETTE_SPIN_DURATION_MS + ROULETTE_POP_REVEAL_HOLD_MS);
-        }
-      }
-    }
-
-    const localStartPerf = performance.now() - initialElapsedMs;
-    const alreadyLandedOnJoin = initialElapsedMs >= ROULETTE_SPIN_DURATION_MS;
-    let lastTickStep = -1;
-    let jackpotPlayed = alreadyLandedOnJoin;
-    let landedAtPerf = alreadyLandedOnJoin
-      ? localStartPerf + ROULETTE_SPIN_DURATION_MS
-      : 0;
-
-    setPhase(alreadyLandedOnJoin ? 'landed' : 'spinning');
-
-    const step = (nowMs: number) => {
-      const elapsed = Math.max(0, nowMs - localStartPerf);
-      const t = Math.min(1, elapsed / ROULETTE_SPIN_DURATION_MS);
-
-      if (t < 1) {
-        const frame = computePhysicsFrame({
-          t,
-          startWheel,
-          totalRotorDelta,
-          targetSliceCenter,
-          dir,
-        });
-        applyWheelVisual(frame.wheelAngle, frame.ballAngle, frame.ballRadius);
-
-        const relTravel = Math.abs(frame.ballAngle - frame.wheelAngle);
-        const tickStep = Math.floor(relTravel / Math.max(12, sliceAngle * 0.95));
-        if (tickStep !== lastTickStep && tickStep > 0 && t < 0.92) {
-          lastTickStep = tickStep;
-          soundEngine.playRouletteTick(soundEnabledRef.current, 0.72 + (1 - t) * 0.65);
-        }
-
-        liveSpinRafRef.current = requestAnimationFrame(step);
-      } else {
-        if (!jackpotPlayed) {
-          jackpotPlayed = true;
-          landedAtPerf = nowMs;
-          setPhase('landed');
-          soundEngine.playCasinoJackpot(soundEnabledRef.current);
-          confetti({
-            particleCount: 85,
-            spread: 75,
-            origin: { y: 0.52 },
-            colors: ['#DC2626', '#090D16', '#F59E0B', '#F8FAFC'],
-          });
-        }
-
-        const extraSec = (nowMs - landedAtPerf) / 1000;
-        const contAngle = targetEndWheel + dir * extraSec * BG_CONT_DEG_PER_SEC;
-        applyWheelVisual(contAngle, contAngle + targetSliceCenter, POCKET_RADIUS);
-        liveSpinRafRef.current = requestAnimationFrame(step);
-      }
+    const payload: RouletteFunSpinSync = {
+      spinId: `fun_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      chosenIdx,
+      startAngle: startWheel,
+      ballStartAngle: ballAngleRef.current,
+      dir,
+      turns,
+      s0,
+      startedAtMs: getSyncedServerMs(),
     };
 
-    liveSpinRafRef.current = requestAnimationFrame(step);
-  }, [isSpinActive, effectiveSpinId, winnerIndex, slots.length, stage.rouletteStartedAt, applyWheelVisual]);
+    const emitFun = () => {
+      auctionBackend.broadcastRoulettePreview({
+        pocketFilter,
+        roleFilter,
+        dragDeg: 0,
+        funSpin: payload,
+      });
+    };
+    emitFun();
+    const tid = window.setTimeout(emitFun, 90);
+    pulseTimersRef.current.push(tid);
 
-  // Smooth 60fps ambient idle glide while waiting (direct SVG DOM transform)
+    runFunSpinAnimation(payload);
+  };
+
+  // Run Synchronized Live Spin across Operator, Projector, Admin, and Captains
+  useEffect(() => {
+    if (dbFallbackTimerRef.current) {
+      window.clearTimeout(dbFallbackTimerRef.current);
+      dbFallbackTimerRef.current = 0;
+    }
+
+    if (!isSpinActive || !effectiveSpinId || winnerIndex < 0) {
+      // If stage just closed directly into live bidding while landed, preserve landed frame during exit fade
+      const closingIntoStage = !stage.rouletteOpen && Boolean(stage.activePlayerId);
+      if (closingIntoStage && phaseRef.current === 'landed') {
+        return;
+      }
+      if (liveSpinRafRef.current) {
+        cancelAnimationFrame(liveSpinRafRef.current);
+        liveSpinRafRef.current = 0;
+      }
+      activeSpinIdRef.current = null;
+      activeSpinSourceSigRef.current = null;
+      activeLiveTimelineRef.current = null;
+      if (!funSpinActiveRef.current && !armSpinRef.current) {
+        setPhase('idle');
+      }
+      return;
+    }
+
+    const syncedMeta =
+      liveSpinMetaMapRef.current.get(effectiveSpinId) ??
+      (instantLiveSpin?.spinId === effectiveSpinId ? instantLiveSpin : undefined);
+
+    const startSyncedAnimation = (metaForSpin: RouletteLiveSpinSync | undefined) => {
+      const sourceSig = metaForSpin
+        ? `${effectiveSpinId}:synced:${Math.round(metaForSpin.startedAtMs)}`
+        : `${effectiveSpinId}:db:${stage.rouletteStartedAt ?? ''}`;
+
+      if (activeSpinSourceSigRef.current === sourceSig) return;
+      activeSpinSourceSigRef.current = sourceSig;
+      activeSpinIdRef.current = effectiveSpinId;
+
+      clearArmingState();
+      if (funSpinRafRef.current) cancelAnimationFrame(funSpinRafRef.current);
+      if (funResetTimerRef.current) window.clearTimeout(funResetTimerRef.current);
+      if (liveSpinRafRef.current) cancelAnimationFrame(liveSpinRafRef.current);
+      funSpinActiveRef.current = false;
+      setFunSpinActive(false);
+      setFunWinnerIdx(-1);
+
+      const startWheel = metaForSpin?.startAngle ?? wheelAngleRef.current;
+      const startBall =
+        metaForSpin?.ballStartAngle !== undefined && Number.isFinite(metaForSpin.ballStartAngle)
+          ? metaForSpin.ballStartAngle
+          : ballAngleRef.current;
+      const dir: 1 | -1 = metaForSpin?.dir === -1 ? -1 : 1;
+      const turns = Math.max(4, Math.min(7, metaForSpin?.turns ?? 5));
+      const s0 = metaForSpin?.s0 ?? DEFAULT_S0;
+
+      const sliceAngle = 360 / slots.length;
+      const targetSliceCenter = winnerIndex * sliceAngle + sliceAngle / 2;
+      const desiredEndMod = (((360 - targetSliceCenter) % 360) + 360) % 360;
+      const startMod = ((startWheel % 360) + 360) % 360;
+      const extraDeg =
+        dir === 1
+          ? (((desiredEndMod - startMod) % 360) + 360) % 360
+          : (((startMod - desiredEndMod) % 360) + 360) % 360;
+
+      const totalRotorDelta = dir * (turns * 360 + extraDeg);
+      const targetEndWheel = startWheel + totalRotorDelta;
+
+      // Determine exact unified start timestamp in server-calibrated timeline
+      let startedAtMs = getSyncedServerMs();
+      if (metaForSpin?.startedAtMs) {
+        startedAtMs = metaForSpin.startedAtMs;
+      } else if (stage.rouletteStartedAt) {
+        const dbStartMs = new Date(stage.rouletteStartedAt).getTime();
+        if (Number.isFinite(dbStartMs)) {
+          const lag = getSyncedServerMs() - dbStartMs;
+          const mountedJustNow = Date.now() - mountedAtRef.current < 1800;
+          if (lag >= -200 && (mountedJustNow || lag <= ROULETTE_SPIN_DURATION_MS + ROULETTE_POP_REVEAL_HOLD_MS)) {
+            startedAtMs = dbStartMs;
+          }
+        }
+      }
+
+      activeLiveTimelineRef.current = {
+        spinId: effectiveSpinId,
+        startWheel,
+        startBall,
+        totalRotorDelta,
+        targetSliceCenter,
+        dir,
+        s0,
+        startedAtMs,
+        targetEndWheel,
+      };
+
+      const initialElapsed = Math.max(0, getSyncedServerMs() - startedAtMs);
+      const alreadyLandedOnJoin = initialElapsed >= ROULETTE_SPIN_DURATION_MS;
+      let lastTickStep = -1;
+      let jackpotPlayed = alreadyLandedOnJoin;
+
+      setPhase(alreadyLandedOnJoin ? 'landed' : 'spinning');
+
+      const step = () => {
+        const tl = activeLiveTimelineRef.current;
+        if (!tl || tl.spinId !== effectiveSpinId) return;
+
+        // Clamp negative clock noise safely to 0 without freezing for long lags
+        const rawElapsed = getSyncedServerMs() - tl.startedAtMs;
+        const elapsed = rawElapsed < -400 ? 0 : Math.max(0, rawElapsed);
+        const t = Math.min(1, elapsed / ROULETTE_SPIN_DURATION_MS);
+
+        if (t < 1) {
+          const frame = computePhysicsFrame({
+            t,
+            startWheel: tl.startWheel,
+            startBall: tl.startBall,
+            totalRotorDelta: tl.totalRotorDelta,
+            targetSliceCenter: tl.targetSliceCenter,
+            dir: tl.dir,
+            s0: tl.s0,
+          });
+          applyWheelVisual(frame.wheelAngle, frame.ballAngle, frame.ballRadius);
+
+          const relTravel = Math.abs(frame.ballAngle - frame.wheelAngle);
+          const tickStep = Math.floor(relTravel / Math.max(12, sliceAngle * 0.95));
+          if (tickStep !== lastTickStep && tickStep > 0 && t < 0.92) {
+            lastTickStep = tickStep;
+            soundEngine.playRouletteTick(soundEnabledRef.current, 0.72 + (1 - t) * 0.65);
+          }
+
+          liveSpinRafRef.current = requestAnimationFrame(step);
+        } else {
+          if (!jackpotPlayed) {
+            jackpotPlayed = true;
+            setPhase('landed');
+            soundEngine.playCasinoJackpot(soundEnabledRef.current);
+            confetti({
+              particleCount: 85,
+              spread: 75,
+              origin: { y: 0.52 },
+              colors: ['#DC2626', '#090D16', '#F59E0B', '#F8FAFC'],
+            });
+          }
+
+          // Deterministic post-landing glide anchored to startedAtMs + DURATION so ALL screens match angle seamlessly
+          const extraSec = Math.max(0, (elapsed - ROULETTE_SPIN_DURATION_MS) / 1000);
+          const contAngle = tl.targetEndWheel + tl.dir * extraSec * BG_CONT_DEG_PER_SEC;
+          applyWheelVisual(contAngle, contAngle + tl.targetSliceCenter, POCKET_RADIUS);
+          liveSpinRafRef.current = requestAnimationFrame(step);
+        }
+      };
+
+      liveSpinRafRef.current = requestAnimationFrame(step);
+    };
+
+    if (syncedMeta) {
+      startSyncedAnimation(syncedMeta);
+    } else if (activeSpinIdRef.current === effectiveSpinId) {
+      // Already running fallback DB spin; keep waiting cleanly until syncedMeta arrives
+      return;
+    } else {
+      // Brief 60ms grace lets Realtime Broadcast `liveSpin` arrive ahead of Postgres changes before DB fallback
+      dbFallbackTimerRef.current = window.setTimeout(() => {
+        dbFallbackTimerRef.current = 0;
+        const arrived = liveSpinMetaMapRef.current.get(effectiveSpinId);
+        startSyncedAnimation(arrived);
+      }, 60);
+    }
+  }, [
+    isSpinActive,
+    effectiveSpinId,
+    winnerIndex,
+    slots.length,
+    stage.rouletteStartedAt,
+    stage.rouletteOpen,
+    stage.activePlayerId,
+    instantLiveSpin,
+    applyWheelVisual,
+    clearArmingState,
+    getSyncedServerMs,
+  ]);
+
+  // Smooth 60fps ambient idle glide synced across devices via Operator's idleAnchorWheel
   useEffect(() => {
     if (phase !== 'idle') return;
     let rafId = 0;
@@ -883,9 +1270,26 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
     const tickIdle = (now: number) => {
       const dt = Math.min(0.1, (now - lastIdleFrameRef.current) / 1000);
       lastIdleFrameRef.current = now;
-      if (!pointerActiveRef.current) {
-        const nextWheel = (wheelAngleRef.current + IDLE_DEG_PER_SEC * dt) % 360;
-        const nextBall = (ballAngleRef.current - IDLE_DEG_PER_SEC * 1.6 * dt) % 360;
+
+      const remoteDragBusy = mode !== 'operator' && now < remoteDragUntilPerfRef.current;
+      if (!pointerActiveRef.current && !remoteDragBusy && !armSpinRef.current) {
+        let nextWheel = (wheelAngleRef.current + IDLE_DEG_PER_SEC * dt) % 360;
+        let nextBall = (ballAngleRef.current - IDLE_DEG_PER_SEC * 1.6 * dt) % 360;
+
+        if (mode !== 'operator' && remoteIdleAnchorRef.current) {
+          const anchor = remoteIdleAnchorRef.current;
+          const elapsedSec = Math.max(0, (getSyncedServerMs() - anchor.serverMs) / 1000);
+          if (elapsedSec < 4.5) {
+            const targetWheel = (anchor.wheel + IDLE_DEG_PER_SEC * elapsedSec) % 360;
+            const targetBall = (anchor.ball - IDLE_DEG_PER_SEC * 1.6 * elapsedSec) % 360;
+            const wheelGap = shortestAngleDiffDeg(targetWheel, nextWheel);
+            const ballGap = shortestAngleDiffDeg(targetBall, nextBall);
+            const blend = Math.min(1, dt * 8);
+            nextWheel = (nextWheel + wheelGap * blend + 360) % 360;
+            nextBall = (nextBall + ballGap * blend + 360) % 360;
+          }
+        }
+
         applyWheelVisual(nextWheel, nextBall, TRACK_RADIUS);
       }
       rafId = requestAnimationFrame(tickIdle);
@@ -893,7 +1297,7 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
 
     rafId = requestAnimationFrame(tickIdle);
     return () => cancelAnimationFrame(rafId);
-  }, [phase, applyWheelVisual]);
+  }, [phase, mode, applyWheelVisual, getSyncedServerMs]);
 
   // Transition cleanly into Live Bidding after synced reveal hold
   useEffect(() => {
@@ -978,13 +1382,16 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
     applyWheelVisual(updatedWheel, ballAngleRef.current, ballRadiusRef.current);
 
     const now = Date.now();
-    if (now - lastMirrorSendRef.current >= 33) {
+    if (now - lastMirrorSendRef.current >= 16) {
       lastMirrorSendRef.current = now;
       auctionBackend.broadcastRoulettePreview({
         pocketFilter,
         roleFilter,
         baseWheelDeg: dragStartWheelRef.current,
         dragDeg: updatedWheel - dragStartWheelRef.current,
+        wheelAngle: updatedWheel,
+        ballAngle: ballAngleRef.current,
+        isDragging: true,
       });
     }
   };
@@ -999,16 +1406,27 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
 
     const wasFlick = totalDragAbsRef.current >= 5;
     const wasQuickTap = totalDragAbsRef.current < 5 && Date.now() - pointerDownAtRef.current < 320;
-    if (!wasFlick && !wasQuickTap) return;
+    if (!wasFlick && !wasQuickTap) {
+      auctionBackend.broadcastRoulettePreview({
+        pocketFilter,
+        roleFilter,
+        dragDeg: 0,
+        isDragging: false,
+        idleAnchorWheel: wheelAngleRef.current,
+        idleAnchorBall: ballAngleRef.current,
+        anchorServerMs: getSyncedServerMs(),
+      });
+      return;
+    }
 
     const dir: 1 | -1 = wasFlick ? flickDirRef.current : 1;
     const speed = Math.abs(angularVelocityRef.current);
     const turns = wasFlick ? Math.max(4, Math.min(7, Math.round(4 + speed / 260))) : 5;
 
     if (canRealSpin) {
-      void triggerRealSpin(dir, turns);
+      void triggerRealSpin(dir, turns, wasFlick ? speed : 0);
     } else {
-      triggerFunSpin(dir, turns);
+      triggerFunSpin(dir, turns, wasFlick ? speed : 0);
     }
   };
 
@@ -1036,11 +1454,8 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
             slots={slots}
             rotorRef={rotorRef}
             ballRef={ballRef}
-            initialWheelAngle={wheelAngleRef.current}
-            initialBallAngle={ballAngleRef.current}
-            initialBallRadius={ballRadiusRef.current}
             winnerIndex={funSpinActive ? funWinnerIdx : winnerIndex}
-            highlightWinner={phase !== 'idle'}
+            highlightWinner={phase !== 'idle' && !isArmingActive}
             sizeClass={
               mode === 'projector' || mode === 'operator'
                 ? 'w-[340px] h-[340px] sm:w-[420px] sm:h-[420px] lg:w-[460px] lg:h-[460px]'
@@ -1132,7 +1547,7 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
                 triggerFunSpin(1, 5);
               }
             }}
-            disabled={spinningRequest || phase !== 'idle' || funSpinActive}
+            disabled={spinningRequest || phase !== 'idle' || funSpinActive || isArmingActive}
             className={`inline-flex w-full max-w-sm items-center justify-center gap-2.5 rounded-2xl px-6 py-4 text-sm font-black uppercase tracking-wider text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45 ${
               canRealSpin
                 ? 'bg-gradient-to-r from-emerald-600 via-emerald-500 to-green-500 shadow-[0_14px_38px_rgba(16,185,129,0.4)]'
@@ -1140,13 +1555,15 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
             }`}
           >
             {canRealSpin ? (
-              <Disc3 className={`h-5 w-5 ${spinningRequest || phase === 'spinning' ? 'animate-spin' : ''}`} />
+              <Disc3
+                className={`h-5 w-5 ${spinningRequest || phase === 'spinning' || isArmingActive ? 'animate-spin' : ''}`}
+              />
             ) : funSpinActive ? (
               <Disc3 className="h-5 w-5 animate-spin" />
             ) : (
               <Sparkles className="h-5 w-5" />
             )}
-            {funSpinActive || spinningRequest || phase === 'spinning'
+            {funSpinActive || spinningRequest || phase === 'spinning' || isArmingActive
               ? 'Spinning...'
               : phase === 'landed'
                 ? 'Opening Live Bidding...'
@@ -1155,10 +1572,12 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
         </div>
       ) : (
         <div className="glass-panel relative z-10 mt-5 inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-bold uppercase tracking-wider text-amber-300">
-          <Disc3 className={`h-4 w-4 ${phase === 'spinning' || funSpinActive ? 'animate-spin' : ''}`} />
+          <Disc3
+            className={`h-4 w-4 ${phase === 'spinning' || funSpinActive || isArmingActive ? 'animate-spin' : ''}`}
+          />
           {funSpinActive
             ? 'Roulette Spinning...'
-            : phase === 'spinning'
+            : phase === 'spinning' || isArmingActive
               ? 'Roulette Spinning Live...'
               : phase === 'landed'
                 ? 'Player Selected...'
