@@ -3,13 +3,17 @@ import { ArrowRight } from 'lucide-react';
 import { Player } from '../types/auction';
 import { useTheme } from '../context/ThemeContext';
 import {
+  FIXED_BATSMAN_ID,
   mapAuctionPlayersToGroundRoster,
+  reconcileGroundAssignments,
+  rotateGroundPlayersRandomly,
+  type GroundGender,
   type GroundHand,
   type GroundRole,
   type GroundRosterPlayer,
 } from '../utils/groundRoster';
 
-export type { GroundHand, GroundRole, GroundRosterPlayer };
+export type { GroundGender, GroundHand, GroundRole, GroundRosterPlayer };
 export { mapAuctionPlayersToGroundRoster };
 
 export type CameraMode = 'aerial' | 'wide' | 'pitch';
@@ -490,69 +494,28 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
 
   const mappedRoster = useMemo(() => mapAuctionPlayersToGroundRoster(players), [players]);
   const rosterSig = useMemo(
-    () => mappedRoster.map((p) => `${p.id}:${p.name}:${p.role}`).join('|'),
+    () => mappedRoster.map((p) => `${p.id}:${p.name}:${p.role}:${p.gender}`).join('|'),
     [mappedRoster]
   );
 
   const rosterRef = useRef<GroundRosterPlayer[]>(mappedRoster);
   const assignmentsRef = useRef<Record<string, string>>({});
 
-  // Sync live roster seamlessly without resetting an ongoing delivery
+  // Sync live roster seamlessly while guaranteeing Vikas Yadav fixed + male 2nd batsman + random initial mix
   useEffect(() => {
     rosterRef.current = mappedRoster;
-    const validIds = new Set(mappedRoster.map((p) => p.id));
-    const current = { ...assignmentsRef.current };
-    const assigned = new Set<string>();
-
-    for (const slot of BASE_FIELD_SLOTS) {
-      const pid = current[slot.key];
-      if (pid && validIds.has(pid) && !assigned.has(pid)) {
-        assigned.add(pid);
-      } else {
-        delete current[slot.key];
+    const hadAny = Object.keys(assignmentsRef.current).length > 0;
+    const reconciled = reconcileGroundAssignments(mappedRoster, assignmentsRef.current);
+    // Replace fallback mock placeholders immediately when real non-Vikas players load
+    if (hadAny && mappedRoster.some((p) => !p.id.startsWith('mock-') && p.id !== FIXED_BATSMAN_ID)) {
+      const cleaned: Record<string, string> = {};
+      for (const [k, pid] of Object.entries(reconciled)) {
+        if (!pid.startsWith('mock-')) cleaned[k] = pid;
       }
+      assignmentsRef.current = reconcileGroundAssignments(mappedRoster, cleaned);
+    } else {
+      assignmentsRef.current = reconciled;
     }
-
-    const pickByRole = (roles: GroundRole[]): GroundRosterPlayer | null => {
-      for (const r of roles) {
-        const cand = mappedRoster.find((p) => !assigned.has(p.id) && p.role === r);
-        if (cand) {
-          assigned.add(cand.id);
-          return cand;
-        }
-      }
-      const any = mappedRoster.find((p) => !assigned.has(p.id));
-      if (any) {
-        assigned.add(any.id);
-        return any;
-      }
-      return null;
-    };
-
-    if (!current.WK) {
-      const wk = pickByRole(['WK', 'AR', 'BAT', 'BWL']);
-      if (wk) current.WK = wk.id;
-    }
-    if (!current.BOWLER) {
-      const bwl = pickByRole(['BWL', 'AR', 'BAT', 'WK']);
-      if (bwl) current.BOWLER = bwl.id;
-    }
-    if (!current.STRIKER) {
-      const str = pickByRole(['BAT', 'AR', 'WK', 'BWL']);
-      if (str) current.STRIKER = str.id;
-    }
-    if (!current.NON_STRIKER) {
-      const nstr = pickByRole(['BAT', 'AR', 'WK', 'BWL']);
-      if (nstr) current.NON_STRIKER = nstr.id;
-    }
-    for (const slotKey of FIELDER_ONLY_SLOTS) {
-      if (!current[slotKey]) {
-        const fld = pickByRole(['AR', 'BWL', 'BAT', 'WK']);
-        if (fld) current[slotKey] = fld.id;
-      }
-    }
-
-    assignmentsRef.current = current;
   }, [mappedRoster, rosterSig]);
 
   // Apple Liquid Glass thumb sliding physics
@@ -1215,12 +1178,11 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
       return s && s.hand === 'LHB' ? 'LHB' : 'RHB';
     };
 
-    const rotateReserveIntoSlot = (slotKey: string) => {
-      const assignedIds = new Set(Object.values(assignmentsRef.current));
-      const reserves = rosterRef.current.filter((p) => !assignedIds.has(p.id));
-      if (reserves.length === 0) return;
-      const incoming = reserves[Math.floor(Math.random() * reserves.length)];
-      assignmentsRef.current[slotKey] = incoming.id;
+    const getProtectedIds = (): Set<string> => {
+      const ids = new Set<string>();
+      if (hoveredPlayerId) ids.add(hoveredPlayerId);
+      if (selectedPlayerId) ids.add(selectedPlayerId);
+      return ids;
     };
 
     const buildTurfPatterns = () => {
@@ -2804,15 +2766,21 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
             assignmentsRef.current.STRIKER = assignmentsRef.current.NON_STRIKER;
             assignmentsRef.current.NON_STRIKER = tmp;
           } else if (['BOWLED', 'CATCH_OUT', 'LBW', 'RUN_OUT'].includes(match.outcome)) {
-            rotateReserveIntoSlot('STRIKER');
             applyFormation('ATTACKING');
           }
+
+          // Randomly change fielders, bowler, WK & the male 2nd batsman after each ball while keeping Vikas Yadav fixed
+          assignmentsRef.current = rotateGroundPlayersRandomly(
+            rosterRef.current,
+            assignmentsRef.current,
+            getProtectedIds(),
+            5
+          );
 
           if (match.balls > 0 && match.balls % 6 === 0 && !['WIDE', 'NO_BALL'].includes(match.outcome)) {
             const tmp = assignmentsRef.current.STRIKER;
             assignmentsRef.current.STRIKER = assignmentsRef.current.NON_STRIKER;
             assignmentsRef.current.NON_STRIKER = tmp;
-            rotateReserveIntoSlot('BOWLER');
             const nextForm = FORMATION_KEYS[(FORMATION_KEYS.indexOf(match.formation) + 1) % FORMATION_KEYS.length];
             applyFormation(nextForm);
             const newBwl = getAssignedPlayer('BOWLER');

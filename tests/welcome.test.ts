@@ -8,7 +8,12 @@ import {
   resolveConcreteWelcomeStyle,
   WELCOME_THEME_IDS,
 } from '../src/utils/welcomeConfig.ts';
-import { mapAuctionPlayersToGroundRoster } from '../src/utils/groundRoster.ts';
+import {
+  FIXED_BATSMAN_NAME,
+  mapAuctionPlayersToGroundRoster,
+  reconcileGroundAssignments,
+  rotateGroundPlayersRandomly,
+} from '../src/utils/groundRoster.ts';
 import type { Player } from '../src/types/auction.ts';
 
 test('resolveConcreteWelcomeStyle cycles cleanly across all 10 Welcome themes in Auto mode', () => {
@@ -72,38 +77,73 @@ test('createEventProfile normalizes Auto metadata while preserving defaults clea
   assert.equal(normalized.welcomeSpeed, 1.3);
 });
 
-test('mapAuctionPlayersToGroundRoster uses real players and falls back cleanly when empty or partial', () => {
+test('mapAuctionPlayersToGroundRoster guarantees Vikas Yadav + male 2nd batsman and falls back cleanly', () => {
   const emptyRoster = mapAuctionPlayersToGroundRoster([]);
-  assert.equal(emptyRoster.length, 22);
-  assert.equal(emptyRoster[0].id, 'mock-1');
-  assert.equal(emptyRoster[0].name, 'Aarav Patel');
+  assert.ok(emptyRoster.length >= 22);
+  assert.ok(emptyRoster.some((p) => p.name === FIXED_BATSMAN_NAME && p.isFixedVikas && p.gender === 'male'));
 
-  const mkPlayer = (idx: number, role: Player['role']): Player => ({
+  const mkPlayer = (
+    idx: number,
+    role: Player['role'],
+    category: 'Boys' | 'Girls' = 'Boys',
+    customName?: string
+  ): Player => ({
     id: `real-p-${idx}`,
-    name: `Real Player ${idx}`,
+    name: customName ?? `Real Player ${idx}`,
     country: 'India',
     role,
-    category: 'Boys',
+    category,
     basePrice: 5000,
+    tier: 'Standard',
+    stats: { matches: 0, runs: 0, wickets: 0, strikeRate: 0, economy: 0 },
     status: 'available',
   });
 
-  const partial = mapAuctionPlayersToGroundRoster([
-    mkPlayer(1, 'Batter'),
-    mkPlayer(2, 'Bowler'),
-    mkPlayer(3, 'Wicketkeeper'),
-    mkPlayer(4, 'None of This'),
-  ]);
-  assert.equal(partial.length, 13);
-  assert.equal(partial[0].name, 'Real Player 1');
-  assert.equal(partial[0].role, 'BAT');
-  assert.equal(partial[1].role, 'BWL');
-  assert.equal(partial[2].role, 'WK');
-  assert.equal(partial[3].role, 'AR');
-  assert.ok(partial.slice(4).every((p) => p.id.startsWith('mock-')));
+  // All-Girls real dataset -> injects Vikas Yadav + at least one other male player + keeps real girls
+  const allGirls = Array.from({ length: 14 }, (_, i) => mkPlayer(i + 1, 'Batter', 'Girls', `Girl Player ${i + 1}`));
+  const mappedGirls = mapAuctionPlayersToGroundRoster(allGirls);
+  const byIdGirls = new Map(mappedGirls.map((p) => [p.id, p]));
+  assert.ok(mappedGirls.some((p) => p.name === FIXED_BATSMAN_NAME && p.isFixedVikas));
+  assert.ok(mappedGirls.some((p) => !p.isFixedVikas && p.gender === 'male'));
 
-  const fullReal = Array.from({ length: 15 }, (_, i) => mkPlayer(i + 1, 'All-Rounder'));
-  const mappedFull = mapAuctionPlayersToGroundRoster(fullReal);
-  assert.equal(mappedFull.length, 15);
-  assert.ok(mappedFull.every((p) => p.id.startsWith('real-p-')));
+  let curGirls = reconcileGroundAssignments(mappedGirls, {});
+  for (let i = 0; i < 20; i += 1) {
+    curGirls = rotateGroundPlayersRandomly(mappedGirls, curGirls);
+    const bat1 = byIdGirls.get(curGirls.STRIKER);
+    const bat2 = byIdGirls.get(curGirls.NON_STRIKER);
+    assert.ok(bat1 && bat2);
+    assert.ok(bat1.name === FIXED_BATSMAN_NAME || bat2.name === FIXED_BATSMAN_NAME);
+    const otherBat = bat1.name === FIXED_BATSMAN_NAME ? bat2 : bat1;
+    assert.notEqual(otherBat.name, FIXED_BATSMAN_NAME);
+    assert.equal(otherBat.gender, 'male');
+  }
+
+  // Mixed real dataset including Vikas Yadav -> does not duplicate Vikas Yadav and rotates randomly
+  const mixed = [
+    mkPlayer(1, 'All-Rounder', 'Boys', 'Vikas Yadav'),
+    ...Array.from({ length: 10 }, (_, i) => mkPlayer(i + 2, 'Batter', 'Boys', `Boy ${i + 2}`)),
+    ...Array.from({ length: 8 }, (_, i) => mkPlayer(i + 20, 'Bowler', 'Girls', `Girl ${i + 1}`)),
+  ];
+  const mappedMixed = mapAuctionPlayersToGroundRoster(mixed);
+  const vikasCount = mappedMixed.filter((p) => p.name === FIXED_BATSMAN_NAME).length;
+  assert.equal(vikasCount, 1);
+  const byIdMixed = new Map(mappedMixed.map((p) => [p.id, p]));
+
+  let curMixed = reconcileGroundAssignments(mappedMixed, {});
+  const seenSecondBatsmen = new Set<string>();
+  const seenBowlers = new Set<string>();
+  for (let i = 0; i < 30; i += 1) {
+    curMixed = rotateGroundPlayersRandomly(mappedMixed, curMixed);
+    const bat1 = byIdMixed.get(curMixed.STRIKER);
+    const bat2 = byIdMixed.get(curMixed.NON_STRIKER);
+    assert.ok(bat1 && bat2);
+    assert.ok(bat1.name === FIXED_BATSMAN_NAME || bat2.name === FIXED_BATSMAN_NAME);
+    const otherBat = bat1.name === FIXED_BATSMAN_NAME ? bat2 : bat1;
+    assert.notEqual(otherBat.name, FIXED_BATSMAN_NAME);
+    assert.equal(otherBat.gender, 'male');
+    seenSecondBatsmen.add(otherBat.name);
+    if (curMixed.BOWLER) seenBowlers.add(byIdMixed.get(curMixed.BOWLER)?.name ?? '');
+  }
+  assert.ok(seenSecondBatsmen.size >= 3, '2nd male batsman rotates across multiple boys');
+  assert.ok(seenBowlers.size >= 3, 'Bowler & fielders rotate across multiple players');
 });
