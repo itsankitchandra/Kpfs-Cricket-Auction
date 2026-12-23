@@ -276,8 +276,7 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
 
               <div className="-skew-x-12 bg-gradient-to-r from-[#2AD3EE] to-[#4CE8BE] px-5 py-1.5 shadow border-l-8 border-[#3851A1] w-11/12">
                 <div className="skew-x-12 font-geo text-sm sm:text-base font-extrabold uppercase text-[#060A14]">
-                  {activePlayer.tier} • Base{' '}
-                  {formatCurrency(activePlayer.basePrice, settings.currencyLabel)}
+                  {activePlayer.tier}
                 </div>
               </div>
 
@@ -297,7 +296,7 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
               </div>
               <div>
                 <div className="text-[11px] font-extrabold uppercase tracking-widest text-[#0DC0E8]">
-                  {stage.bidCount > 0 ? 'Current Bid' : 'Base Price'}
+                  Current Bid
                 </div>
                 <div className="font-display text-4xl sm:text-5xl font-extrabold text-white tabular-nums-strict leading-none">
                   {formatCurrency(stage.currentBid, settings.currencyLabel)}
@@ -347,13 +346,10 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
             <h2 className="font-geo text-4xl sm:text-5xl font-extrabold uppercase text-white leading-tight">
               {activePlayer.name}
             </h2>
-            <p className="text-xs font-bold uppercase tracking-widest text-purple-200">
-              Base {formatCurrency(activePlayer.basePrice, settings.currencyLabel)}
-            </p>
           </div>
           <div className="lg:col-span-4 flex flex-col items-center gap-2 rounded-2xl border border-amber-300/35 bg-purple-950/80 p-6 shadow-2xl">
             <div className="text-xs font-extrabold uppercase tracking-widest text-amber-300">
-              {stage.bidCount > 0 ? 'Current Bid' : 'Opening Bid'}
+              {stage.bidCount > 0 ? 'Current Bid' : 'Live Bid'}
             </div>
             <div className="font-display text-4xl sm:text-5xl font-extrabold text-white tabular-nums-strict">
               {formatCurrency(stage.currentBid, settings.currencyLabel)}
@@ -363,10 +359,7 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
             </div>
           </div>
         </div>
-        <div className="mt-5 flex flex-wrap justify-between items-center gap-3 border-t border-white/15 pt-4">
-          <span className="text-xs font-bold uppercase tracking-widest text-purple-200">
-            Base: {formatCurrency(activePlayer.basePrice, settings.currencyLabel)}
-          </span>
+        <div className="mt-5 flex flex-wrap justify-end items-center gap-3 border-t border-white/15 pt-4">
           {statusPills}
         </div>
       </div>
@@ -406,16 +399,10 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
             <h2 className="font-geo text-3xl sm:text-4xl font-extrabold uppercase text-slate-950">
               {activePlayer.name}
             </h2>
-            <div className="mt-4 grid grid-cols-3 gap-3 text-sm">
+            <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
               <div className="rounded-xl bg-fuchsia-50 p-3">
                 <div className="text-[10px] font-bold uppercase text-fuchsia-700">Role</div>
                 <div className="font-extrabold text-slate-900">{activePlayer.role}</div>
-              </div>
-              <div className="rounded-xl bg-fuchsia-50 p-3">
-                <div className="text-[10px] font-bold uppercase text-fuchsia-700">Base Price</div>
-                <div className="font-extrabold text-slate-900">
-                  {formatCurrency(activePlayer.basePrice, settings.currencyLabel)}
-                </div>
               </div>
               <div className="rounded-xl bg-fuchsia-50 p-3">
                 <div className="text-[10px] font-bold uppercase text-fuchsia-700">Bids</div>
@@ -459,15 +446,12 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
                 <h2 className="font-geo text-3xl sm:text-5xl font-extrabold uppercase text-white leading-tight">
                   {activePlayer.name}
                 </h2>
-                <div className="mt-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
-                  Base: {formatCurrency(activePlayer.basePrice, settings.currencyLabel)}
-                </div>
               </div>
             </div>
           </div>
           <div className="lg:col-span-5 flex flex-col items-center gap-2 rounded-2xl border border-[#0DC0E8]/50 bg-slate-950/90 p-6 shadow-[0_0_25px_rgba(13,192,232,0.2)]">
             <span className="text-xs font-mono uppercase tracking-widest text-[#0DC0E8]">
-              {stage.bidCount > 0 ? 'CURRENT LIVE BID' : 'OPENING BASE'}
+              CURRENT LIVE BID
             </span>
             <div className="font-display text-5xl font-extrabold text-[#FFD21F] tabular-nums-strict">
               {formatCurrency(stage.currentBid, settings.currencyLabel)}
@@ -516,9 +500,9 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
                 <div className="font-extrabold text-sm text-slate-900">{activePlayer.tier}</div>
               </div>
               <div>
-                <div className="text-slate-500 font-bold uppercase">Base Price</div>
+                <div className="text-slate-500 font-bold uppercase">Category</div>
                 <div className="font-extrabold text-sm text-slate-900">
-                  {formatCurrency(activePlayer.basePrice, settings.currencyLabel)}
+                  {activePlayer.category === 'Girls' ? 'Girls' : 'Boys'}
                 </div>
               </div>
             </div>
@@ -527,7 +511,7 @@ export const ProjectorStageView: React.FC<ProjectorStageViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/15 bg-slate-950/85 px-5 py-4">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-widest text-slate-300">
-                {stage.bidCount > 0 ? 'Current Bid' : 'Opening Bid'}
+                {stage.bidCount > 0 ? 'Current Bid' : 'Live Bid'}
               </div>
               <div className="font-display text-4xl font-extrabold text-amber-400 tabular-nums-strict">
                 {formatCurrency(stage.currentBid, settings.currencyLabel)}
