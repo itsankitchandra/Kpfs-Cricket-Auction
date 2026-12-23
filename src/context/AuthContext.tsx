@@ -58,6 +58,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = useCallback(async () => {
     await auctionBackend.signOut();
+    if (typeof window !== 'undefined') {
+      const path = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+      if (path !== '' && path !== 'projector' && path !== 'player-registration' && path !== 'register') {
+        window.history.replaceState(null, '', '/');
+      }
+    }
     setProfile(null);
   }, []);
 

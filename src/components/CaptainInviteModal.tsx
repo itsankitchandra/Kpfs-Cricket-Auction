@@ -31,7 +31,7 @@ export const CaptainInviteModal: React.FC<CaptainInviteModalProps> = ({
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
 
-  const buildInviteUrl = (token: string) => `${origin}/?invite=${encodeURIComponent(token)}`;
+  const buildInviteUrl = (token: string) => `${origin}/captain?invite=${encodeURIComponent(token)}`;
 
   const buildInviteMessage = (c: ProvisionedCaptainResult) => {
     const link = buildInviteUrl(c.inviteToken);

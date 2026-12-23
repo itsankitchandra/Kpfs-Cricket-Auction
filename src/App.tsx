@@ -12,9 +12,15 @@ import { ProjectorPage } from './pages/ProjectorPage';
 import { PlayerRegisterPage } from './pages/PlayerRegisterPage';
 
 const ROLE_ALLOWED_ROUTES: Record<'admin' | 'roulette' | 'user', Set<string>> = {
-  admin: new Set(['admin', 'projector', 'register']),
-  roulette: new Set(['roulette', 'projector', 'register']),
-  user: new Set(['bidder', 'captain', 'register']),
+  admin: new Set(['admin', 'projector', 'player-registration']),
+  roulette: new Set(['roulette', 'projector', 'player-registration']),
+  user: new Set(['captain', 'player-registration']),
+};
+
+const ROLE_CANONICAL_PATH: Record<'admin' | 'roulette' | 'user', string> = {
+  admin: '/admin',
+  roulette: '/roulette',
+  user: '/captain',
 };
 
 const ROLE_LABEL: Record<'admin' | 'roulette' | 'user', string> = {
@@ -23,13 +29,22 @@ const ROLE_LABEL: Record<'admin' | 'roulette' | 'user', string> = {
   user: 'Team Captain',
 };
 
+const KNOWN_AUTH_LOGIN_PATHS = new Set(['admin', 'captain', 'roulette']);
+
+function normalizeRouteToken(raw: string): string | null {
+  const token = raw.trim().toLowerCase();
+  if (!token || token === 'index.html' || token === 'login') return null;
+  if (token === 'register' || token === 'player-registration') return 'player-registration';
+  if (token === 'bidder' || token === 'captain') return 'captain';
+  return token;
+}
+
 function getRequestedRoute(): string | null {
   if (typeof window === 'undefined') return null;
-  const view = new URLSearchParams(window.location.search).get('view')?.trim().toLowerCase();
-  if (view) return view;
-  const path = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
-  if (!path || path === 'index.html') return null;
-  return path;
+  const view = new URLSearchParams(window.location.search).get('view');
+  if (view) return normalizeRouteToken(view);
+  const path = window.location.pathname.replace(/^\/+|\/+$/g, '');
+  return normalizeRouteToken(path);
 }
 
 const AccessDeniedScreen: React.FC<{
@@ -86,11 +101,58 @@ const AppRouter: React.FC = () => {
 
   const requestedRoute = getRequestedRoute();
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    // Normalize canonical public URLs (preserving query params like ?name, ?email, ?theme; dropping legacy ?view=)
+    if (requestedRoute === 'player-registration' || requestedRoute === 'projector') {
+      const targetPath = `/${requestedRoute}`;
+      const params = new URLSearchParams(window.location.search);
+      if (window.location.pathname !== targetPath || params.has('view')) {
+        params.delete('view');
+        const qs = params.toString();
+        window.history.replaceState(null, '', `${targetPath}${qs ? `?${qs}` : ''}${window.location.hash}`);
+        setRouteVersion((v) => v + 1);
+      }
+      return;
+    }
+
+    if (loading) return;
+
+    if (!profile) {
+      if (requestedRoute === null && window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase() === 'login') {
+        window.history.replaceState(null, '', `/${window.location.search}${window.location.hash}`);
+        setRouteVersion((v) => v + 1);
+      } else if (requestedRoute === 'captain' && window.location.pathname !== '/captain') {
+        window.history.replaceState(null, '', `/captain${window.location.search}${window.location.hash}`);
+        setRouteVersion((v) => v + 1);
+      }
+      return;
+    }
+
+    const canonicalPath = ROLE_CANONICAL_PATH[profile.role];
+    const allowed = ROLE_ALLOWED_ROUTES[profile.role];
+    if (
+      requestedRoute === null ||
+      (allowed?.has(requestedRoute) && requestedRoute !== 'projector' && requestedRoute !== 'player-registration')
+    ) {
+      const params = new URLSearchParams(window.location.search);
+      params.delete('invite');
+      params.delete('view');
+      const qs = params.toString();
+      const targetSearch = qs ? `?${qs}` : '';
+      if (window.location.pathname !== canonicalPath || window.location.search !== targetSearch) {
+        window.history.replaceState(null, '', `${canonicalPath}${targetSearch}${window.location.hash}`);
+        setRouteVersion((v) => v + 1);
+      }
+    }
+  }, [requestedRoute, loading, profile?.id, profile?.role]);
+
   // Public Shareable Views (Projector Big-Screen & Player Registration — no login required)
   if (requestedRoute === 'projector') {
     return <ProjectorPage />;
   }
-  if (requestedRoute === 'register') {
+  if (requestedRoute === 'player-registration') {
     return <PlayerRegisterPage />;
   }
 
@@ -102,16 +164,17 @@ const AppRouter: React.FC = () => {
     );
   }
 
-  // Unauthenticated users cannot open Admin, Roulette, Bidder, Overlay, or custom URLs
+  // Unauthenticated users cannot open unauthorized/custom routes directly; known role login paths show clean sign-in
   if (!profile) {
-    const accessNotice = requestedRoute
-      ? `Sign in with an authorized account to access "${requestedRoute}". Direct URL access is disabled.`
-      : null;
+    const accessNotice =
+      requestedRoute && !KNOWN_AUTH_LOGIN_PATHS.has(requestedRoute)
+        ? `Sign in with an authorized account to access "/${requestedRoute}". Direct URL access is disabled.`
+        : null;
     return <LoginPage accessNotice={accessNotice} />;
   }
 
   const returnToAuthorizedHome = () => {
-    window.history.replaceState(null, '', '/');
+    window.history.replaceState(null, '', ROLE_CANONICAL_PATH[profile.role]);
     setRouteVersion((v) => v + 1);
   };
 
@@ -132,13 +195,10 @@ const AppRouter: React.FC = () => {
     if (!allowed || !allowed.has(requestedRoute)) {
       return (
         <AccessDeniedScreen
-          reason={`Your signed-in role (${ROLE_LABEL[profile.role]}) does not have permission to access "${requestedRoute}".`}
+          reason={`Your signed-in role (${ROLE_LABEL[profile.role]}) does not have permission to access "/${requestedRoute}".`}
           onGoHome={returnToAuthorizedHome}
         />
       );
-    }
-    if (requestedRoute === 'projector') {
-      return <ProjectorPage />;
     }
   }
 

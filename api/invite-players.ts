@@ -25,7 +25,7 @@ function buildPlayerInviteHtml(params: {
     </p>
     <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px;margin-bottom:20px;font-size:13px;line-height:1.7">
       <div><strong>Tournament:</strong> ${params.eventName}</div>
-      <div><strong>Registration Portal:</strong> <a href="${params.registerLink}">${params.portalHomeLink}/?view=register</a></div>
+      <div><strong>Registration Portal:</strong> <a href="${params.registerLink}">${params.portalHomeLink}/player-registration</a></div>
     </div>
     <p style="margin:0 0 18px">
       <a href="${params.registerLink}" style="display:inline-block;background:#3851A1;color:#ffffff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px">
@@ -165,7 +165,7 @@ export default async function handler(req: any, res: any) {
       }
     }
 
-    const registerUrl = `${basePortalUrl}/?view=register&name=${encodeURIComponent(name)}&email=${encodeURIComponent(email)}`;
+    const registerUrl = `${basePortalUrl}/player-registration?name=${encodeURIComponent(name)}&email=${encodeURIComponent(email)}`;
     let emailStatus: 'sent' | 'failed' = 'failed';
     let emailError: string | undefined;
 

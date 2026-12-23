@@ -49,7 +49,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   const [invEmail, setInvEmail] = useState('');
   const [inviting, setInviting] = useState(false);
 
-  const playerPortalUrl = `${window.location.origin}/?view=register`;
+  const playerPortalUrl = `${window.location.origin}/player-registration`;
   const pendingRegs = useMemo(
     () => registrations.filter((r) => r.status === 'pending'),
     [registrations]

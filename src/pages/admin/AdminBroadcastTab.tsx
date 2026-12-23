@@ -133,8 +133,8 @@ export const AdminBroadcastTab: React.FC<AdminBroadcastTabProps> = ({
   }, [players, profiles, settings, stage]);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const projectorUrl = `${origin}/?view=projector`;
-  const registerUrl = `${origin}/?view=register`;
+  const projectorUrl = `${origin}/projector`;
+  const registerUrl = `${origin}/player-registration`;
 
   const copyLink = async (label: string, url: string) => {
     try {

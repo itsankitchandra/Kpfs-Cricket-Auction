@@ -22,7 +22,7 @@ export const PlayerRegisterPage: React.FC = () => {
     };
   }, []);
 
-  const shareablePortalUrl = `${window.location.origin}/?view=register`;
+  const shareablePortalUrl = `${window.location.origin}/player-registration`;
 
   const [name, setName] = useState(initialQuery.name);
   const [email, setEmail] = useState(initialQuery.email);

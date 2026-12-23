@@ -142,7 +142,7 @@ export const ProjectorPage: React.FC = () => {
 
   const { settings, counts, teams, players } = snapshot;
   const activeTheme = queryTheme ?? settings.auctionTheme;
-  const liveViewUrl = typeof window !== 'undefined' ? `${window.location.origin}/?view=projector` : '';
+  const liveViewUrl = typeof window !== 'undefined' ? `${window.location.origin}/projector` : '';
 
   const NAV_TABS: Array<{ id: LiveTab; label: string }> = [
     { id: 'welcome', label: 'WELCOME' },

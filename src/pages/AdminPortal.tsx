@@ -251,7 +251,7 @@ export const AdminPortal: React.FC = () => {
 
           <div className="order-2 lg:order-3 flex items-center gap-2 shrink-0">
             <a
-              href="/?view=projector"
+              href="/projector"
               target="_blank"
               rel="noreferrer"
               className="h-9 inline-flex items-center gap-1.5 rounded-xl kpfs-gradient px-3.5 text-xs font-bold uppercase text-white shadow-glowKpfs hover:brightness-110"

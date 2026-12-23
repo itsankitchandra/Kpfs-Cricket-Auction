@@ -289,7 +289,7 @@ export default async function handler(req: any, res: any) {
     // Trigger real direct Invite Email (keeps password intact!)
     let emailStatus: 'sent' | 'rate_limited' | 'failed' = 'failed';
     let emailError: string | undefined;
-    const portalInviteUrl = `${basePortalUrl}/?invite=${encodeURIComponent(inviteToken)}`;
+    const portalInviteUrl = `${basePortalUrl}/captain?invite=${encodeURIComponent(inviteToken)}`;
 
     if (smtpTransport) {
       try {

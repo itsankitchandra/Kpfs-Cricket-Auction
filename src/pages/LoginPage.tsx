@@ -109,7 +109,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ accessNotice = null }) => 
           </div>
         )}
 
-        {/* Invite Banner when arriving via /?invite=<token> */}
+        {/* Invite Banner when arriving via /captain?invite=<token> */}
         {inviteToken && (
           <div
             className={`rounded-2xl border p-4 ${
@@ -217,7 +217,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ accessNotice = null }) => 
         {/* Public Player Self-Registration Link */}
         <div className="flex justify-center">
           <a
-            href="/?view=register"
+            href="/player-registration"
             className="h-11 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-4 text-xs font-bold text-slate-200 hover:border-[#0DC0E8]/50 hover:bg-[#0DC0E8]/10 transition"
           >
             <UserPlus className="h-4 w-4 text-[#0DC0E8]" />
