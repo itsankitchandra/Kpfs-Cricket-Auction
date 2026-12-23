@@ -8,9 +8,9 @@ import {
   Minimize2,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Search,
   Shield,
-  Trophy,
   Users,
   Volume2,
   VolumeX,
@@ -31,8 +31,13 @@ import { ProjectorStageView } from '../components/ProjectorThemes';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { QrCodeBox } from '../components/QrCodeBox';
 import { CenterCasinoRouletteStage } from '../components/CenterCasinoRouletteStage';
+import { WelcomeStageView } from '../components/WelcomeStageView';
 import { ROLE_META, formatCurrency } from '../utils/formatters';
-import { calculatePurseReservation, syncDocumentTitle } from '../utils/auctionLogic';
+import {
+  calculatePurseReservation,
+  createEventProfile,
+  syncDocumentTitle,
+} from '../utils/auctionLogic';
 
 type LiveTab = 'welcome' | 'auction' | 'teams' | 'players';
 
@@ -44,6 +49,7 @@ export const ProjectorPage: React.FC = () => {
   const [isFs, setIsFs] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [verdictReturnedToWheel, setVerdictReturnedToWheel] = useState(false);
+  const [welcomeReplayKey, setWelcomeReplayKey] = useState(0);
 
   // Teams tab state
   const [teamsLayout, setTeamsLayout] = useState<'grid' | 'list'>('grid');
@@ -141,6 +147,8 @@ export const ProjectorPage: React.FC = () => {
   }
 
   const { settings, counts, teams, players } = snapshot;
+  const resolvedEventProfile = createEventProfile(settings.eventProfile, settings.auctionName);
+  const activeWelcomeStyle = resolvedEventProfile.welcomeStyle ?? 'stadium';
   const activeTheme = queryTheme ?? settings.auctionTheme;
   const liveViewUrl = typeof window !== 'undefined' ? `${window.location.origin}/projector` : '';
 
@@ -154,13 +162,13 @@ export const ProjectorPage: React.FC = () => {
   return (
     <div
       className={`min-h-screen flex flex-col ${
-        theme === 'light' ? 'stadium-bg' : 'text-white'
+        theme === 'light' ? 'bg-[#eef3f8] text-slate-900' : 'text-white'
       }`}
       style={
         theme === 'dark'
           ? {
               background:
-                'radial-gradient(ellipse at 50% 0%, #172554 0%, #070E22 65%, #030712 100%)',
+                'radial-gradient(ellipse at 50% 0%, #172554 0%, #070B14 65%, #030712 100%)',
             }
           : undefined
       }
@@ -215,6 +223,17 @@ export const ProjectorPage: React.FC = () => {
               <QrCode className="h-4 w-4 text-emerald-300" />
             </button>
 
+            {tab === 'welcome' && (
+              <button
+                type="button"
+                onClick={() => setWelcomeReplayKey((k) => k + 1)}
+                className="rounded-xl border border-white/15 bg-white/5 p-2 hover:bg-white/10 active:scale-95 transition"
+                title="Replay Welcome Animation"
+              >
+                <RotateCcw className="h-4 w-4 text-emerald-300" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => void refresh()}
@@ -258,41 +277,16 @@ export const ProjectorPage: React.FC = () => {
       {/* Main Projector Canvas */}
       <main className="w-full flex-1 flex flex-col px-4 sm:px-6 lg:px-8 py-4 min-h-0">
         {tab === 'welcome' && (
-          <div className="flex-1 flex flex-col items-center justify-center rounded-3xl border border-white/15 bg-[#0A1633]/85 p-10 sm:p-16 text-center shadow-2xl">
-            <Trophy className="mx-auto h-16 w-16 text-[#FFD21F] mb-5" />
-            <div className="text-xs font-extrabold uppercase tracking-[0.3em] text-[#0DC0E8]">
-              Welcome To
-            </div>
-            <h1
-              className="mt-2 inline-block font-geo text-4xl sm:text-6xl font-extrabold uppercase tracking-tight bg-clip-text text-transparent"
-              style={{
-                backgroundImage: 'linear-gradient(95deg, #3851a1 0%, #0dc0e8 54%, #04d99d 100%)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-              }}
-            >
-              {settings.auctionName}
-            </h1>
-              <p className="mt-2 text-xs font-bold uppercase tracking-[0.22em] text-slate-400">
-                {settings.eventProfile?.subtitle ?? 'Live Cricket Player Auction'}
-              </p>
-              <p className="mt-2 text-sm sm:text-base text-slate-300">
-                Managed By{' '}
-                <strong className="text-amber-300">
-                  {settings.eventProfile?.managedBy ?? 'Kalpa Prisha Fund Services (KPFS)'}
-                </strong>
-              </p>
-
-            <div className="mt-7 flex justify-center">
-              <button
-                type="button"
-                onClick={() => setTab('auction')}
-                className="rounded-2xl kpfs-gradient px-8 py-3.5 font-geo text-sm font-extrabold uppercase tracking-wider text-white shadow-glowKpfs hover:brightness-110"
-              >
-                Enter Live Stage
-              </button>
-            </div>
-          </div>
+          <WelcomeStageView
+            eventProfile={resolvedEventProfile}
+            welcomeStyle={activeWelcomeStyle}
+            stageStatus={snapshot.stage.status}
+            rouletteOpen={snapshot.stage.rouletteOpen}
+            teamsCount={teams.length}
+            counts={counts}
+            replayKey={welcomeReplayKey}
+            onEnterStage={() => setTab('auction')}
+          />
         )}
 
         {tab === 'auction' && (

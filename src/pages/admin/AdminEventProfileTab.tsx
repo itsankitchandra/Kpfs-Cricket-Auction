@@ -74,6 +74,7 @@ export const AdminEventProfileTab: React.FC<AdminEventProfileTabProps> = ({
       subtitle: subtitle.trim() || DEFAULT_EVENT_PROFILE.subtitle,
       managedBy: managedBy.trim() || DEFAULT_EVENT_PROFILE.managedBy,
       logoUrl: logoUrl?.trim() || undefined,
+      welcomeStyle: currentResolved.welcomeStyle,
     });
 
     setSaving(true);

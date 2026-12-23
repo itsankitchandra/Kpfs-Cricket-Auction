@@ -12,11 +12,14 @@ export type StageStatus = 'waiting' | 'live' | 'paused' | 'sold' | 'unsold';
 
 export type AdminTab = 'stage' | 'dashboards' | 'players' | 'bidders' | 'broadcast' | 'settings' | 'event';
 
+export type WelcomeAnimationStyle = 'stadium' | 'minimal' | 'broadcast';
+
 export interface EventProfile {
   eventName: string;
   subtitle: string;
   managedBy: string;
   logoUrl?: string;
+  welcomeStyle?: WelcomeAnimationStyle;
 }
 
 export type AuctionThemeId = 'classic' | 'royal' | 'premier' | 'neon' | 'elite';

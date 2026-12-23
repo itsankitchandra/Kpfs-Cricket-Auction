@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Copy,
@@ -6,24 +6,53 @@ import {
   Palette,
   QrCode,
   Radio,
+  RotateCcw,
+  Sliders,
   Sparkles,
   UserPlus,
 } from 'lucide-react';
 import {
   AdminSnapshot,
   AuctionThemeId,
-  Player,
   PublicBroadcastSnapshot,
+  WelcomeAnimationStyle,
 } from '../../types/auction';
 import { auctionBackend } from '../../services/backend';
 import { useToast } from '../../context/ToastContext';
 import { ProjectorStageView } from '../../components/ProjectorThemes';
+import { WelcomeStageView } from '../../components/WelcomeStageView';
 import { QrCodeBox } from '../../components/QrCodeBox';
+import { createEventProfile } from '../../utils/auctionLogic';
 
 interface AdminBroadcastTabProps {
   snapshot: AdminSnapshot;
   onRefresh: () => Promise<void>;
+  onOpenEventProfile?: () => void;
 }
+
+const WELCOME_STYLES: {
+  id: WelcomeAnimationStyle;
+  label: string;
+  badge?: string;
+  desc: string;
+}[] = [
+  {
+    id: 'stadium',
+    label: 'Stadium Glow',
+    badge: 'Default',
+    desc: 'Drifting aurora orbs + subtle sparks + stadium arc rings.',
+  },
+  {
+    id: 'minimal',
+    label: 'Clean Minimal',
+    desc: 'Ultra-clean soft light sweep + floating trophy + crisp shimmer.',
+  },
+  {
+    id: 'broadcast',
+    label: 'Broadcast Pulse',
+    desc: 'Sharper radiating pulse rings + energetic sparks + fast flow.',
+  },
+];
 
 const AUCTION_THEMES: {
   id: AuctionThemeId;
@@ -66,34 +95,34 @@ const AUCTION_THEMES: {
 export const AdminBroadcastTab: React.FC<AdminBroadcastTabProps> = ({
   snapshot,
   onRefresh,
+  onOpenEventProfile,
 }) => {
   const { showToast } = useToast();
   const { settings, stage, players, profiles } = snapshot;
 
+  const resolvedEventProfile = createEventProfile(settings.eventProfile, settings.auctionName);
+  const activeWelcomeStyle: WelcomeAnimationStyle = resolvedEventProfile.welcomeStyle ?? 'stadium';
+
   const [previewAuctionTheme, setPreviewAuctionTheme] = useState<AuctionThemeId>(settings.auctionTheme);
+  const [previewWelcomeStyle, setPreviewWelcomeStyle] = useState<WelcomeAnimationStyle>(activeWelcomeStyle);
+  const [welcomeReplayKey, setWelcomeReplayKey] = useState(0);
+  const [savingWelcome, setSavingWelcome] = useState(false);
   const [openQrLabel, setOpenQrLabel] = useState<string | null>(null);
 
+  useEffect(() => {
+    setPreviewAuctionTheme(settings.auctionTheme);
+  }, [settings.auctionTheme]);
+
+  useEffect(() => {
+    setPreviewWelcomeStyle(activeWelcomeStyle);
+  }, [activeWelcomeStyle]);
+
   const previewSnapshot: PublicBroadcastSnapshot = useMemo(() => {
-    const samplePreviewPlayer: Player = {
-      id: 'theme-preview-sample',
-      name: 'Preview Player',
-      role: 'All-Rounder',
-      tier: 'Marquee',
-      country: 'India',
-      basePrice: settings.defaultBasePrice || 500,
-      status: 'available',
-      stats: {
-        matches: 0,
-        runs: 0,
-        wickets: 0,
-        strikeRate: 0,
-        economy: 0,
-      },
-    };
     const active =
       players.find((p) => p.id === stage.activePlayerId) ??
+      players.find((p) => p.status === 'available') ??
       players[0] ??
-      samplePreviewPlayer;
+      null;
     let available = 0;
     let sold = 0;
     let unsold = 0;
@@ -118,8 +147,8 @@ export const AdminBroadcastTab: React.FC<AdminBroadcastTabProps> = ({
       settings,
       stage: {
         activePlayerId: active?.id ?? null,
-        status: stage.activePlayerId ? stage.status : 'live',
-        currentBid: stage.activePlayerId ? stage.currentBid : active?.basePrice ?? 1500,
+        status: stage.activePlayerId ? stage.status : active ? 'live' : 'waiting',
+        currentBid: stage.activePlayerId ? stage.currentBid : active?.basePrice ?? 0,
         bidCount: stage.bidCount,
         roundStartedAt: stage.roundStartedAt,
         roundEndsAt: stage.roundEndsAt,
@@ -149,6 +178,28 @@ export const AdminBroadcastTab: React.FC<AdminBroadcastTabProps> = ({
     await auctionBackend.updateSettings({ ...settings, auctionTheme: themeId });
     await onRefresh();
     showToast(`Applied ${themeId.toUpperCase()} Projector Theme!`, 'success');
+  };
+
+  const applyWelcomeStyle = async (styleId: WelcomeAnimationStyle) => {
+    setSavingWelcome(true);
+    try {
+      const nextEventProfile = createEventProfile(
+        { ...resolvedEventProfile, welcomeStyle: styleId },
+        settings.auctionName
+      );
+      await auctionBackend.updateSettings({
+        ...settings,
+        auctionName: nextEventProfile.eventName,
+        eventProfile: nextEventProfile,
+      });
+      await onRefresh();
+      const meta = WELCOME_STYLES.find((s) => s.id === styleId);
+      showToast(`Applied ${meta?.label ?? styleId} Welcome Stage animation live!`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed saving welcome stage style.', 'error');
+    } finally {
+      setSavingWelcome(false);
+    }
   };
 
   return (
@@ -222,6 +273,121 @@ export const AdminBroadcastTab: React.FC<AdminBroadcastTabProps> = ({
               </div>
             );
           })}
+        </div>
+      </div>
+
+      {/* Welcome Stage Animation Style Control & Live Preview */}
+      <div className="glass-card rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl kpfs-gradient text-white shadow-glowKpfs">
+              <Sparkles className="h-4.5 w-4.5" />
+            </div>
+            <div>
+              <h3 className="font-geo text-lg font-extrabold uppercase text-white">
+                Live Welcome Stage Animation
+              </h3>
+              <p className="text-xs text-slate-400">
+                Controls live `/projector` entrance effect using real event & match counts • Active:{' '}
+                <strong className="text-emerald-300 uppercase">
+                  {WELCOME_STYLES.find((s) => s.id === activeWelcomeStyle)?.label ?? activeWelcomeStyle}
+                </strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenEventProfile && (
+              <button
+                type="button"
+                onClick={onOpenEventProfile}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/10"
+              >
+                <Sliders className="h-3.5 w-3.5 text-[#0DC0E8]" />
+                Edit Event Profile
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setWelcomeReplayKey((k) => k + 1)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/10"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-emerald-300" />
+              Replay Entrance
+            </button>
+            <button
+              type="button"
+              disabled={savingWelcome}
+              onClick={() => void applyWelcomeStyle(previewWelcomeStyle)}
+              className="inline-flex items-center gap-1.5 rounded-xl kpfs-gradient px-4 py-2 text-xs font-extrabold uppercase text-white shadow-glowKpfs hover:brightness-110 disabled:opacity-60"
+            >
+              <Check className="h-4 w-4" />
+              Apply {WELCOME_STYLES.find((s) => s.id === previewWelcomeStyle)?.label ?? previewWelcomeStyle}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid gap-5 lg:grid-cols-12 items-start">
+          <div className="lg:col-span-4 space-y-2.5">
+            {WELCOME_STYLES.map((styleOpt) => {
+              const selected = previewWelcomeStyle === styleOpt.id;
+              const isApplied = activeWelcomeStyle === styleOpt.id;
+              return (
+                <button
+                  key={styleOpt.id}
+                  type="button"
+                  onClick={() => {
+                    setPreviewWelcomeStyle(styleOpt.id);
+                    setWelcomeReplayKey((k) => k + 1);
+                  }}
+                  className={`w-full rounded-xl border p-3.5 text-left transition ${
+                    selected
+                      ? 'border-[#0DC0E8] bg-[#0DC0E8]/15 shadow-sm'
+                      : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-geo text-sm font-extrabold text-white">
+                        {styleOpt.label}
+                      </span>
+                      {styleOpt.badge && (
+                        <span className="rounded-full bg-white/10 border border-white/15 px-2 py-0.5 text-[10px] font-bold text-slate-300 uppercase">
+                          {styleOpt.badge}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {isApplied && (
+                        <span className="rounded-full bg-emerald-500/20 border border-emerald-500/35 px-2 py-0.5 text-[10px] font-extrabold text-emerald-300">
+                          Active
+                        </span>
+                      )}
+                      {selected && !isApplied && (
+                        <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#0DC0E8]">
+                          <Sparkles className="h-3 w-3" /> Preview
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">{styleOpt.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="lg:col-span-8">
+            <WelcomeStageView
+              eventProfile={resolvedEventProfile}
+              welcomeStyle={previewWelcomeStyle}
+              stageStatus={stage.status}
+              rouletteOpen={stage.rouletteOpen}
+              teamsCount={previewSnapshot.teams.length}
+              counts={previewSnapshot.counts}
+              replayKey={welcomeReplayKey}
+              isPreview
+            />
+          </div>
         </div>
       </div>
 

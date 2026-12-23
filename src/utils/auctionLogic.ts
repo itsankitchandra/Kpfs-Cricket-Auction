@@ -6,6 +6,7 @@ import {
   Player,
   PlayerCategory,
   Profile,
+  WelcomeAnimationStyle,
 } from '../types/auction';
 import {
   BudgetConfig,
@@ -18,10 +19,13 @@ import {
 
 const EVENT_PROFILE_CACHE_KEY = 'kpfs_event_profile_cache';
 
+export const DEFAULT_WELCOME_STYLE: WelcomeAnimationStyle = 'stadium';
+
 export const DEFAULT_EVENT_PROFILE: EventProfile = {
   eventName: 'KPFS PREMIERE LEAGUE 2027',
   subtitle: 'Live Cricket Player Auction',
   managedBy: 'Kalpa Prisha Fund Services (KPFS)',
+  welcomeStyle: DEFAULT_WELCOME_STYLE,
 };
 
 export function createEventProfile(
@@ -32,11 +36,17 @@ export function createEventProfile(
   const cleanSub = String(raw?.subtitle ?? DEFAULT_EVENT_PROFILE.subtitle).trim();
   const cleanOrg = String(raw?.managedBy ?? DEFAULT_EVENT_PROFILE.managedBy).trim();
   const cleanLogo = raw?.logoUrl ? String(raw.logoUrl).trim() : '';
+  const styleCandidate = raw?.welcomeStyle;
+  const welcomeStyle: WelcomeAnimationStyle =
+    styleCandidate === 'minimal' || styleCandidate === 'broadcast' || styleCandidate === 'stadium'
+      ? styleCandidate
+      : DEFAULT_WELCOME_STYLE;
   return {
     eventName: cleanName || DEFAULT_EVENT_PROFILE.eventName,
     subtitle: cleanSub || DEFAULT_EVENT_PROFILE.subtitle,
     managedBy: cleanOrg || DEFAULT_EVENT_PROFILE.managedBy,
     logoUrl: cleanLogo || undefined,
+    welcomeStyle,
   };
 }
 

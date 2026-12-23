@@ -316,7 +316,11 @@ export const AdminPortal: React.FC = () => {
           <AdminBiddersTab snapshot={snapshot} onRefresh={refresh} />
         )}
         {activeTab === 'broadcast' && (
-          <AdminBroadcastTab snapshot={snapshot} onRefresh={refresh} />
+          <AdminBroadcastTab
+            snapshot={snapshot}
+            onRefresh={refresh}
+            onOpenEventProfile={() => setActiveTab('event')}
+          />
         )}
         {activeTab === 'settings' && (
           <AdminRulesResultsTab snapshot={snapshot} onRefresh={refresh} />
