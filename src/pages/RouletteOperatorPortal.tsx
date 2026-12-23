@@ -109,15 +109,15 @@ export const RouletteOperatorPortal: React.FC = () => {
     refresh,
   ]);
 
-  // Show middle-screen "Continue to Spin" pop-up when Admin clicks Spin
+  // Show middle-screen "Host is Ready" pill when Admin clicks Spin and auto-dismiss after 3s
   useEffect(() => {
     const cueAt = snapshot?.stage.rouletteCueAt ?? null;
     const spinStarted = Boolean(snapshot?.stage.rouletteSpinId);
     if (!cueAt || spinStarted) {
       if (!cueAt) {
         lastCueAtRef.current = null;
-        setCueModalOpen(false);
       }
+      setCueModalOpen(false);
       return;
     }
 
@@ -127,6 +127,15 @@ export const RouletteOperatorPortal: React.FC = () => {
       soundEngine.playCasinoJackpot(soundEnabled);
     }
   }, [snapshot?.stage.rouletteCueAt, snapshot?.stage.rouletteSpinId, soundEnabled]);
+
+  useEffect(() => {
+    if (!cueModalOpen) return undefined;
+    const timer = window.setTimeout(() => {
+      setCueModalOpen(false);
+      void auctionBackend.dismissRouletteCue().catch(() => {});
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [cueModalOpen, snapshot?.stage.rouletteCueAt]);
 
   const handleDismissCue = async () => {
     setCueModalOpen(false);
