@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Eye,
   LayoutGrid,
-  Layers,
   List,
   Maximize2,
   Minimize2,
@@ -35,7 +34,7 @@ import { CenterCasinoRouletteStage } from '../components/CenterCasinoRouletteSta
 import { ROLE_META, formatCurrency } from '../utils/formatters';
 import { calculatePurseReservation, syncDocumentTitle } from '../utils/auctionLogic';
 
-type LiveTab = 'welcome' | 'auction' | 'teams' | 'players' | 'category';
+type LiveTab = 'welcome' | 'auction' | 'teams' | 'players';
 
 export const ProjectorPage: React.FC = () => {
   const { theme } = useTheme();
@@ -54,11 +53,7 @@ export const ProjectorPage: React.FC = () => {
   const [playersLayout, setPlayersLayout] = useState<'grid' | 'list'>('grid');
   const [playerStatusFilter, setPlayerStatusFilter] = useState<'all' | PlayerStatus>('all');
   const [playerRoleFilter, setPlayerRoleFilter] = useState<'all' | PlayerRole>('all');
-  const [playerTierFilter, setPlayerTierFilter] = useState<string>('all');
   const [playerSearch, setPlayerSearch] = useState('');
-
-  // Category tab state
-  const [categoryLayout, setCategoryLayout] = useState<'grid' | 'list'>('grid');
 
   const queryTheme = new URLSearchParams(window.location.search).get('theme') as AuctionThemeId | null;
 
@@ -123,7 +118,6 @@ export const ProjectorPage: React.FC = () => {
     return list.filter((p) => {
       if (playerStatusFilter !== 'all' && p.status !== playerStatusFilter) return false;
       if (playerRoleFilter !== 'all' && p.role !== playerRoleFilter) return false;
-      if (playerTierFilter !== 'all' && p.tier !== playerTierFilter) return false;
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
@@ -131,24 +125,7 @@ export const ProjectorPage: React.FC = () => {
         p.role.toLowerCase().includes(q)
       );
     });
-  }, [snapshot?.players, playerSearch, playerStatusFilter, playerRoleFilter, playerTierFilter]);
-
-  const categories = useMemo(() => {
-    const map = new Map<
-      string,
-      { tier: string; total: number; available: number; sold: number; unsold: number }
-    >();
-    for (const p of snapshot?.players ?? []) {
-      const key = p.tier || 'General';
-      const entry = map.get(key) ?? { tier: key, total: 0, available: 0, sold: 0, unsold: 0 };
-      entry.total += 1;
-      if (p.status === 'available') entry.available += 1;
-      else if (p.status === 'sold') entry.sold += 1;
-      else entry.unsold += 1;
-      map.set(key, entry);
-    }
-    return Array.from(map.values());
-  }, [snapshot?.players]);
+  }, [snapshot?.players, playerSearch, playerStatusFilter, playerRoleFilter]);
 
   useEffect(() => {
     if (!snapshot) return;
@@ -172,7 +149,6 @@ export const ProjectorPage: React.FC = () => {
     { id: 'auction', label: 'AUCTION' },
     { id: 'teams', label: `TEAMS (${teams.length})` },
     { id: 'players', label: `PLAYERS (${counts.total})` },
-    { id: 'category', label: `CATEGORY (${categories.length})` },
   ];
 
   return (
@@ -581,16 +557,6 @@ export const ProjectorPage: React.FC = () => {
                   <option value="None of This">None of This</option>
                 </select>
 
-                {playerTierFilter !== 'all' && (
-                  <button
-                    type="button"
-                    onClick={() => setPlayerTierFilter('all')}
-                    className="inline-flex items-center gap-1 rounded-xl border border-[#0DC0E8]/50 bg-[#0DC0E8]/15 px-2.5 py-1.5 text-xs font-bold text-[#0DC0E8]"
-                  >
-                    {playerTierFilter} <X className="h-3 w-3" />
-                  </button>
-                )}
-
                 <div className="flex items-center gap-1 rounded-xl border border-white/15 bg-slate-950/70 p-1">
                   <button
                     type="button"
@@ -795,88 +761,6 @@ export const ProjectorPage: React.FC = () => {
                     </tbody>
                   </table>
                 </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {tab === 'category' && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between rounded-2xl border border-white/15 bg-[#0A1633]/85 px-4 py-3">
-              <div className="flex items-center gap-2">
-                <Layers className="h-5 w-5 text-amber-400" />
-                <h2 className="font-geo text-xl font-extrabold uppercase text-white">
-                  Auction Categories &amp; Pool Sets
-                </h2>
-              </div>
-              <div className="flex items-center gap-1 rounded-xl border border-white/15 bg-slate-950/70 p-1">
-                <button
-                  type="button"
-                  onClick={() => setCategoryLayout('grid')}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
-                    categoryLayout === 'grid' ? 'bg-amber-400 text-slate-950' : 'text-slate-300'
-                  }`}
-                >
-                  <LayoutGrid className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCategoryLayout('list')}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
-                    categoryLayout === 'list' ? 'bg-amber-400 text-slate-950' : 'text-slate-300'
-                  }`}
-                >
-                  <List className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {categories.length === 0 ? (
-              <div className="rounded-3xl border border-white/10 bg-[#0A1633]/80 p-12 text-center text-sm text-slate-400">
-                No Categories Yet! Upload players to populate Tier/Category pools.
-              </div>
-            ) : (
-              <div
-                className={
-                  categoryLayout === 'grid'
-                    ? 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3'
-                    : 'space-y-3'
-                }
-              >
-                {categories.map((cat) => (
-                  <button
-                    key={cat.tier}
-                    type="button"
-                    onClick={() => {
-                      setPlayerTierFilter(cat.tier);
-                      setTab('players');
-                    }}
-                    className="w-full text-left rounded-2xl border border-white/15 bg-[#0A1633]/90 p-5 hover:border-amber-400/60 hover:bg-[#0D1C42] transition"
-                  >
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="font-geo text-xl font-extrabold uppercase text-white">
-                        {cat.tier}
-                      </span>
-                      <span className="rounded-full bg-[#0DC0E8]/20 border border-[#0DC0E8]/40 px-3 py-0.5 text-xs font-bold text-[#0DC0E8]">
-                        {cat.total} Players
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                      <div className="rounded-xl bg-amber-400/15 border border-amber-400/30 py-2">
-                        <div className="font-extrabold text-amber-300 text-base">{cat.available}</div>
-                        <div className="text-[10px] uppercase text-slate-300">Available</div>
-                      </div>
-                      <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/30 py-2">
-                        <div className="font-extrabold text-emerald-300 text-base">{cat.sold}</div>
-                        <div className="text-[10px] uppercase text-slate-300">Sold</div>
-                      </div>
-                      <div className="rounded-xl bg-red-500/15 border border-red-400/30 py-2">
-                        <div className="font-extrabold text-red-300 text-base">{cat.unsold}</div>
-                        <div className="text-[10px] uppercase text-slate-300">Unsold</div>
-                      </div>
-                    </div>
-                  </button>
-                ))}
               </div>
             )}
           </div>
