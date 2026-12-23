@@ -285,10 +285,10 @@ function makeSpectator(x: number, y: number, isWalker = false): Spectator {
   }
 
   const distFade =
-    r < CROWD_INNER_R + 2.8
-      ? lerp(0.84, 1.0, clamp((r - CROWD_INNER_R) / 2.8, 0, 1))
-      : r > 68
-      ? lerp(1.0, 0.36, clamp((r - 68) / (CROWD_OUTER_R - 68), 0, 1))
+    r < CROWD_INNER_R + 2.2
+      ? lerp(0.88, 1.0, clamp((r - CROWD_INNER_R) / 2.2, 0, 1))
+      : r > 76
+      ? lerp(1.0, 0.52, clamp((r - 76) / (CROWD_OUTER_R - 76), 0, 1))
       : 1.0;
 
   return {
@@ -331,7 +331,7 @@ function buildAudienceRing(maxAudience: number): {
 } {
   const allAudience: Spectator[] = [];
   const walkers: Spectator[] = [];
-  const cellSize = 1.6;
+  const cellSize = 1.25;
   const cells = new Map<string, Array<[number, number]>>();
   const keyOf = (cx: number, cy: number) => `${cx},${cy}`;
   const insertCell = (x: number, y: number) => {
@@ -363,13 +363,18 @@ function buildAudienceRing(maxAudience: number): {
     return true;
   };
 
+  const dense = maxAudience >= 2500;
   const frontRings = [
-    { r: CROWD_INNER_R + 0.35, step: maxAudience < 1500 ? 1.55 : 1.04, skip: 0.05, jitterR: 0.26, minD: 0.94 },
-    { r: CROWD_INNER_R + 1.45, step: maxAudience < 1500 ? 1.65 : 1.08, skip: 0.07, jitterR: 0.38, minD: 0.95 },
-    { r: CROWD_INNER_R + 2.6, step: maxAudience < 1500 ? 1.75 : 1.12, skip: 0.09, jitterR: 0.48, minD: 0.97 },
-    { r: CROWD_INNER_R + 3.8, step: maxAudience < 1500 ? 1.9 : 1.16, skip: 0.11, jitterR: 0.56, minD: 0.99 },
-    { r: CROWD_INNER_R + 5.05, step: maxAudience < 1500 ? 2.05 : 1.2, skip: 0.13, jitterR: 0.64, minD: 1.01 },
-    { r: CROWD_INNER_R + 6.35, step: maxAudience < 1500 ? 2.2 : 1.24, skip: 0.16, jitterR: 0.72, minD: 1.03 },
+    { r: CROWD_INNER_R + 0.28, step: dense ? 0.84 : 1.22, skip: 0.01, jitterR: 0.22, minD: 0.72 },
+    { r: CROWD_INNER_R + 1.15, step: dense ? 0.86 : 1.28, skip: 0.02, jitterR: 0.28, minD: 0.73 },
+    { r: CROWD_INNER_R + 2.05, step: dense ? 0.88 : 1.34, skip: 0.03, jitterR: 0.34, minD: 0.74 },
+    { r: CROWD_INNER_R + 3.00, step: dense ? 0.90 : 1.40, skip: 0.04, jitterR: 0.40, minD: 0.75 },
+    { r: CROWD_INNER_R + 4.00, step: dense ? 0.92 : 1.46, skip: 0.05, jitterR: 0.44, minD: 0.76 },
+    { r: CROWD_INNER_R + 5.05, step: dense ? 0.94 : 1.52, skip: 0.05, jitterR: 0.48, minD: 0.78 },
+    { r: CROWD_INNER_R + 6.15, step: dense ? 0.96 : 1.58, skip: 0.06, jitterR: 0.52, minD: 0.79 },
+    { r: CROWD_INNER_R + 7.30, step: dense ? 0.98 : 1.66, skip: 0.06, jitterR: 0.56, minD: 0.80 },
+    { r: CROWD_INNER_R + 8.50, step: dense ? 1.00 : 1.74, skip: 0.07, jitterR: 0.60, minD: 0.82 },
+    { r: CROWD_INNER_R + 9.75, step: dense ? 1.04 : 1.82, skip: 0.08, jitterR: 0.64, minD: 0.84 },
   ];
 
   for (const ring of frontRings) {
@@ -388,34 +393,35 @@ function buildAudienceRing(maxAudience: number): {
     }
   }
 
-  const clusterCap = Math.round(maxAudience * 0.76);
-  for (let c = 0; c < 150 && allAudience.length < clusterCap; c += 1) {
+  const clusterCap = Math.round(maxAudience * 0.8);
+  const clusterCount = dense ? 320 : 140;
+  for (let c = 0; c < clusterCount && allAudience.length < clusterCap; c += 1) {
     const ang = Math.random() * Math.PI * 2;
-    const rad = CROWD_INNER_R + 5.5 + Math.pow(Math.random(), 1.38) * (CROWD_OUTER_R - CROWD_INNER_R - 6.5);
+    const rad = CROWD_INNER_R + 8.0 + Math.pow(Math.random(), 1.32) * (CROWD_OUTER_R - CROWD_INNER_R - 9.0);
     const gx = Math.cos(ang) * rad;
     const gy = Math.sin(ang) * rad;
-    const groupSize = 4 + Math.floor(Math.random() * 6);
+    const groupSize = 6 + Math.floor(Math.random() * 7);
     for (let m = 0; m < groupSize && allAudience.length < maxAudience; m += 1) {
-      const px = gx + (Math.random() - 0.5) * 4.6;
-      const py = gy + (Math.random() - 0.5) * 4.6;
-      if (canPlace(px, py, 1.02 + Math.random() * 0.16)) {
+      const px = gx + (Math.random() - 0.5) * 4.2;
+      const py = gy + (Math.random() - 0.5) * 4.2;
+      if (canPlace(px, py, 0.74 + Math.random() * 0.14)) {
         insertCell(px, py);
         allAudience.push(makeSpectator(px, py, false));
       }
     }
   }
 
-  const attemptCap = maxAudience < 1500 ? 4500 : 12000;
+  const attemptCap = dense ? 26000 : 6500;
   for (let attempt = 0; attempt < attemptCap && allAudience.length < maxAudience; attempt += 1) {
     const ang = Math.random() * Math.PI * 2;
-    const densityWave = 0.74 + 0.26 * Math.sin(ang * 5 + 0.7) * Math.cos(ang * 3 - 0.6);
-    if (Math.random() > densityWave + 0.2) continue;
+    const densityWave = 0.78 + 0.22 * Math.sin(ang * 5 + 0.7) * Math.cos(ang * 3 - 0.6);
+    if (Math.random() > densityWave + 0.22) continue;
 
-    const u = Math.pow(Math.random(), 1.55);
-    const rad = CROWD_INNER_R + 5.0 + u * (CROWD_OUTER_R - CROWD_INNER_R - 5.0);
-    const px = Math.cos(ang) * rad + (Math.random() - 0.5) * 0.85;
-    const py = Math.sin(ang) * rad + (Math.random() - 0.5) * 0.85;
-    const minDist = rad < CROWD_INNER_R + 18 ? 1.04 + Math.random() * 0.16 : 1.18 + Math.random() * 0.3;
+    const u = Math.pow(Math.random(), 1.42);
+    const rad = CROWD_INNER_R + 7.5 + u * (CROWD_OUTER_R - CROWD_INNER_R - 7.5);
+    const px = Math.cos(ang) * rad + (Math.random() - 0.5) * 0.75;
+    const py = Math.sin(ang) * rad + (Math.random() - 0.5) * 0.75;
+    const minDist = rad < CROWD_INNER_R + 20 ? 0.74 + Math.random() * 0.14 : 0.84 + Math.random() * 0.2;
     if (canPlace(px, py, minDist)) {
       insertCell(px, py);
       allAudience.push(makeSpectator(px, py, false));
@@ -424,8 +430,8 @@ function buildAudienceRing(maxAudience: number): {
 
   allAudience.sort((a, b) => b.r - a.r);
 
-  // Split into GPU-cached static crowd (~90%) and live reactive foreground crowd (~220 fans)
-  const dynamicTarget = maxAudience < 1500 ? 75 : 220;
+  // Split into GPU-cached static crowd (~95%) and live reactive foreground crowd (~240 fans)
+  const dynamicTarget = dense ? 240 : 80;
   const staticCrowd: Spectator[] = [];
   const audience: Spectator[] = [];
   const stride = Math.max(1, Math.floor(allAudience.length / dynamicTarget));
@@ -437,7 +443,7 @@ function buildAudienceRing(maxAudience: number): {
     }
   }
 
-  const walkerCount = maxAudience < 1500 ? 8 : 16;
+  const walkerCount = dense ? 20 : 8;
   for (let w = 0; w < walkerCount; w += 1) {
     const ang = (w / walkerCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.32;
     const rad = CROWD_INNER_R + 7.5 + Math.random() * 19.0;
@@ -1083,7 +1089,7 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
     };
 
     const { staticCrowd, audience, walkers: audienceWalkers } = buildAudienceRing(
-      isPreview ? 750 : 2500
+      isPreview ? 1800 : 7200
     );
 
     const buildStaticCrowdBitmap = (dark: boolean): HTMLCanvasElement | null => {
@@ -1101,7 +1107,7 @@ export const CricketPlaygroundView: React.FC<CricketPlaygroundViewProps> = ({
         const px = (sp.x + CROWD_OUTER_R) * pxPerM;
         const py = (sp.y + CROWD_OUTER_R) * pxPerM;
         const r = Math.max(2.6, pxPerM * 0.56 * sp.scale);
-        const alpha = clamp((dark ? 0.36 : 0.42) * sp.fadeMult, 0.14, 0.7);
+        const alpha = clamp((dark ? 0.50 : 0.54) * sp.fadeMult, 0.18, 0.80);
         const shW = r * 1.98;
         const shD = r * 0.94;
 
