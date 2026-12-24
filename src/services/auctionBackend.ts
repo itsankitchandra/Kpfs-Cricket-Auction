@@ -1,4 +1,5 @@
 import {
+  ActivityLogEntry,
   AdminSnapshot,
   AuctionAdminState,
   AuctionPublicState,
@@ -158,6 +159,7 @@ export interface AuctionBackendAdapter {
 
   // Admin APIs
   fetchAdminSnapshot(): Promise<AdminSnapshot>;
+  fetchActivityLogs(): Promise<ActivityLogEntry[]>;
   fetchAdminLiveFeed(): Promise<{ stage: AuctionAdminState; bids: BidRecord[] }>;
   subscribeAdmin(onUpdate: () => void, handlers?: AdminRealtimeHandlers): () => void;
   startBidding(): Promise<void>;

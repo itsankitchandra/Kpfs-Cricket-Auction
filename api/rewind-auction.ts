@@ -1,4 +1,55 @@
+import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+
+async function recordAuditEvent(
+  supabaseAdmin: any,
+  entry: {
+    actionType: string;
+    category: 'player' | 'registration' | 'captain' | 'system';
+    title: string;
+    details: string;
+    actorName?: string;
+    targetName?: string;
+  }
+): Promise<void> {
+  try {
+    const { error } = await supabaseAdmin.from('activity_logs').insert({
+      action_type: entry.actionType,
+      category: entry.category,
+      title: entry.title,
+      details: entry.details,
+      actor_name: entry.actorName ?? 'Admin Host',
+      target_name: entry.targetName ?? null,
+    });
+    if (!error) return;
+    const { data: settingsRow } = await supabaseAdmin
+      .from('auction_settings')
+      .select('sponsors')
+      .eq('id', 1)
+      .maybeSingle();
+    const rawSponsors = Array.isArray(settingsRow?.sponsors) ? [...settingsRow.sponsors] : [];
+    const idx = rawSponsors.findIndex((s: any) => s?.id === '__kpfs_activity_logs__');
+    let logs: any[] = [];
+    if (idx >= 0 && typeof rawSponsors[idx]?.name === 'string') {
+      try {
+        const parsed = JSON.parse(rawSponsors[idx].name);
+        if (Array.isArray(parsed)) logs = parsed;
+      } catch {
+        logs = [];
+      }
+    }
+    const next = [
+      { id: crypto.randomUUID(), ...entry, createdAt: new Date().toISOString() },
+      ...logs,
+    ].slice(0, 250);
+    const marker = { id: '__kpfs_activity_logs__', name: JSON.stringify(next) };
+    if (idx >= 0) rawSponsors[idx] = marker;
+    else rawSponsors.push(marker);
+    await supabaseAdmin.from('auction_settings').update({ sponsors: rawSponsors }).eq('id', 1);
+  } catch {
+    // non-fatal
+  }
+}
 
 interface RewindAuctionBody {
   mode?: 'whole' | 'selected';
@@ -160,6 +211,15 @@ export default async function handler(req: any, res: any) {
       });
     }
 
+    await recordAuditEvent(supabaseAdmin, {
+      actionType: 'AUCTION_REWIND',
+      category: 'system',
+      title: 'Whole Auction Rewound to Lobby',
+      details: `Returned ${soldPlayers.length} sold & ${unsoldPlayers.length} unsold player(s) to Available pool; refunded ₹${refundedTotal.toLocaleString('en-IN')}.`,
+      actorName: 'Admin Host',
+      targetName: `${soldPlayers.length + unsoldPlayers.length} players`,
+    });
+
     return res.status(200).json({
       ok: true,
       rewoundSold: soldPlayers.length,
@@ -274,6 +334,15 @@ export default async function handler(req: any, res: any) {
       });
     }
   }
+
+  await recordAuditEvent(supabaseAdmin, {
+    actionType: 'AUCTION_REWIND',
+    category: 'system',
+    title: `Selective Auction Rewind (${targetPlayers.length} Player(s))`,
+    details: `Returned ${targetSold.length} sold & ${targetUnsold.length} unsold selected player(s) to Available pool; refunded ₹${refundedTotal.toLocaleString('en-IN')}.`,
+    actorName: 'Admin Host',
+    targetName: `${targetPlayers.length} selected players`,
+  });
 
   return res.status(200).json({
     ok: true,

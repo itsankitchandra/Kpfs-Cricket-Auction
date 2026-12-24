@@ -1,5 +1,56 @@
+import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 import { createClient } from '@supabase/supabase-js';
+
+async function recordAuditEvent(
+  supabaseAdmin: any,
+  entry: {
+    actionType: string;
+    category: 'player' | 'registration' | 'captain' | 'system';
+    title: string;
+    details: string;
+    actorName?: string;
+    targetName?: string;
+  }
+): Promise<void> {
+  try {
+    const { error } = await supabaseAdmin.from('activity_logs').insert({
+      action_type: entry.actionType,
+      category: entry.category,
+      title: entry.title,
+      details: entry.details,
+      actor_name: entry.actorName ?? 'Admin Host',
+      target_name: entry.targetName ?? null,
+    });
+    if (!error) return;
+    const { data: settingsRow } = await supabaseAdmin
+      .from('auction_settings')
+      .select('sponsors')
+      .eq('id', 1)
+      .maybeSingle();
+    const rawSponsors = Array.isArray(settingsRow?.sponsors) ? [...settingsRow.sponsors] : [];
+    const idx = rawSponsors.findIndex((s: any) => s?.id === '__kpfs_activity_logs__');
+    let logs: any[] = [];
+    if (idx >= 0 && typeof rawSponsors[idx]?.name === 'string') {
+      try {
+        const parsed = JSON.parse(rawSponsors[idx].name);
+        if (Array.isArray(parsed)) logs = parsed;
+      } catch {
+        logs = [];
+      }
+    }
+    const next = [
+      { id: crypto.randomUUID(), ...entry, createdAt: new Date().toISOString() },
+      ...logs,
+    ].slice(0, 250);
+    const marker = { id: '__kpfs_activity_logs__', name: JSON.stringify(next) };
+    if (idx >= 0) rawSponsors[idx] = marker;
+    else rawSponsors.push(marker);
+    await supabaseAdmin.from('auction_settings').update({ sponsors: rawSponsors }).eq('id', 1);
+  } catch {
+    // non-fatal
+  }
+}
 
 interface InvitePlayerInput {
   name: string;
@@ -253,6 +304,21 @@ export default async function handler(req: any, res: any) {
       registerUrl,
       emailStatus,
       emailError,
+    });
+  }
+
+  if (results.length > 0) {
+    const namesPreview = results
+      .slice(0, 6)
+      .map((r) => r.name)
+      .join(', ');
+    await recordAuditEvent(supabaseAdmin, {
+      actionType: 'PLAYER_INVITED',
+      category: 'registration',
+      title: `Invited ${results.length} Player(s) to Register`,
+      details: `Sent player registration invite(s) to: ${namesPreview}${results.length > 6 ? ` +${results.length - 6} more` : ''}.`,
+      actorName: 'Admin Host',
+      targetName: results.length === 1 ? results[0].name : `${results.length} players`,
     });
   }
 

@@ -1,4 +1,6 @@
 import {
+  ActivityLogCategory,
+  ActivityLogEntry,
   AdminSnapshot,
   AuctionAdminState,
   AuctionPublicState,
@@ -28,6 +30,12 @@ import {
 } from '../utils/auctionLogic';
 import { createBudgetConfig, DEFAULT_BUDGET_CONFIG } from '../utils/calc';
 import { chunkItems } from '../utils/batching';
+import {
+  HistoricalCaptainRow,
+  HistoricalPlayerRow,
+  HistoricalRegistrationRow,
+  synthesizeAndMergeActivityLogs,
+} from '../utils/activityLogs';
 import {
   AdminRealtimeHandlers,
   AuctionBackendAdapter,
@@ -96,6 +104,7 @@ function mapPlayer(row: Record<string, unknown>): Player {
 
 const CATEGORY_RULES_MARKER_ID = '__kpfs_category_rules__';
 const EVENT_PROFILE_MARKER_ID = '__kpfs_event_profile__';
+const ACTIVITY_LOGS_MARKER_ID = '__kpfs_activity_logs__';
 
 function mapSettings(row: Record<string, unknown> | null): AuctionSettings {
   if (!row) return DEFAULT_SETTINGS;
@@ -103,7 +112,10 @@ function mapSettings(row: Record<string, unknown> | null): AuctionSettings {
     ? (row.sponsors as AuctionSettings['sponsors'])
     : DEFAULT_SETTINGS.sponsors;
   const visibleSponsors = rawSponsors.filter(
-    (s) => s.id !== CATEGORY_RULES_MARKER_ID && s.id !== EVENT_PROFILE_MARKER_ID
+    (s) =>
+      s.id !== CATEGORY_RULES_MARKER_ID &&
+      s.id !== EVENT_PROFILE_MARKER_ID &&
+      s.id !== ACTIVITY_LOGS_MARKER_ID
   );
   const markerSponsor = rawSponsors.find((s) => s.id === CATEGORY_RULES_MARKER_ID);
   const eventMarker = rawSponsors.find((s) => s.id === EVENT_PROFILE_MARKER_ID);
@@ -689,6 +701,98 @@ class SupabaseBackend implements AuctionBackendAdapter {
     };
   }
 
+  private async recordActivityLog(entry: {
+    actionType: string;
+    category: ActivityLogCategory;
+    title: string;
+    details: string;
+    targetName?: string;
+  }): Promise<void> {
+    try {
+      const client = this.requireClient();
+      const { data } = await client.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) return;
+      await fetch('/api/activity-logs', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(entry),
+      });
+    } catch {
+      // Non-fatal background audit write
+    }
+  }
+
+  async fetchActivityLogs(): Promise<ActivityLogEntry[]> {
+    try {
+      const json = await this.callAdminApiGet<{
+        auditLogs?: ActivityLogEntry[];
+        registrations?: HistoricalRegistrationRow[];
+        players?: HistoricalPlayerRow[];
+        captains?: HistoricalCaptainRow[];
+      }>('/api/activity-logs');
+      return synthesizeAndMergeActivityLogs({
+        auditLogs: Array.isArray(json.auditLogs) ? json.auditLogs : [],
+        registrations: Array.isArray(json.registrations) ? json.registrations : [],
+        players: Array.isArray(json.players) ? json.players : [],
+        captains: Array.isArray(json.captains) ? json.captains : [],
+      });
+    } catch {
+      // Local dev fallback when serverless /api/activity-logs is unavailable
+      const client = this.requireClient();
+      const [registrations, players, captains] = await Promise.all([
+        this.fetchAllPagedRows<HistoricalRegistrationRow>((from, to) =>
+          client
+            .from('player_registrations')
+            .select(
+              'id, name, employee_id, email, role, category, status, source, invite_sent_at, approved_player_id, approved_at, created_at'
+            )
+            .order('created_at', { ascending: false })
+            .range(from, to)
+        ),
+        this.fetchAllPagedRows<HistoricalPlayerRow>((from, to) =>
+          client
+            .from('players')
+            .select('id, name, employee_id, role, category, tier, created_at')
+            .order('created_at', { ascending: false })
+            .range(from, to)
+        ),
+        this.fetchAllPagedRows<HistoricalCaptainRow>((from, to) =>
+          client
+            .from('profiles')
+            .select('id, display_name, team_name, team_code, email, role, invited_at, created_at')
+            .eq('role', 'user')
+            .order('created_at', { ascending: false })
+            .range(from, to)
+        ),
+      ]);
+      return synthesizeAndMergeActivityLogs({
+        auditLogs: [],
+        registrations,
+        players,
+        captains,
+      });
+    }
+  }
+
+  private async callAdminApiGet<T>(endpoint: string): Promise<T> {
+    const client = this.requireClient();
+    const { data } = await client.auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) throw new Error('Admin session expired.');
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return (await res.json()) as T;
+  }
+
   async fetchAdminLiveFeed(): Promise<{ stage: AuctionAdminState; bids: BidRecord[] }> {
     const client = this.requireClient();
     const [stateRes, bidsRes] = await Promise.all([
@@ -838,9 +942,17 @@ class SupabaseBackend implements AuctionBackendAdapter {
     if (error && /category/i.test(error.message)) {
       const { error: retryErr } = await client.from('players').insert(baseRow);
       if (retryErr) throw new Error(retryErr.message);
-      return;
+    } else if (error) {
+      throw new Error(error.message);
     }
-    if (error) throw new Error(error.message);
+    const targetName = `${player.name}${cleanEmpId ? ` [${cleanEmpId}]` : ''}`;
+    void this.recordActivityLog({
+      actionType: 'PLAYER_ADDED',
+      category: 'player',
+      title: 'Player Added to Pool',
+      details: `${targetName} added manually (${player.category ?? 'Boys'} • ${player.role} • ${player.tier}).`,
+      targetName,
+    });
   }
 
   private buildPlayerUpdatePayload(updates: Partial<Player>): Record<string, unknown> {
@@ -881,6 +993,14 @@ class SupabaseBackend implements AuctionBackendAdapter {
       this.playerPhotoCache.set(playerId, updates.photoUrl || null);
       this.playerPhotoBytesCache.delete(playerId);
     }
+    const label = updates.name || playerId;
+    void this.recordActivityLog({
+      actionType: 'PLAYER_EDITED',
+      category: 'player',
+      title: 'Player Updated',
+      details: `Updated player ${label}${updates.employeeId ? ` [${updates.employeeId.trim().toUpperCase()}]` : ''}${updates.role ? ` • ${updates.role}` : ''}${updates.category ? ` • ${updates.category}` : ''}.`,
+      targetName: label,
+    });
   }
 
   async bulkUpdatePlayers(playerIds: string[], updates: Partial<Player>): Promise<void> {
@@ -905,20 +1025,53 @@ class SupabaseBackend implements AuctionBackendAdapter {
         this.playerPhotoBytesCache.delete(pid);
       }
     }
+    const changedFields = Object.keys(payload).join(', ');
+    void this.recordActivityLog({
+      actionType: 'PLAYERS_BULK_EDITED',
+      category: 'player',
+      title: `Bulk Edited ${playerIds.length} Player(s)`,
+      details: `Updated fields (${changedFields}) across ${playerIds.length} selected player(s).`,
+      targetName: `${playerIds.length} players`,
+    });
   }
 
   async deletePlayer(playerId: string): Promise<void> {
     const client = this.requireClient();
+    const { data: existing } = await client
+      .from('players')
+      .select('name, employee_id')
+      .eq('id', playerId)
+      .maybeSingle();
     await client.rpc('admin_revert_sold_player', { p_player_id: playerId });
     const { error } = await client.from('players').delete().eq('id', playerId);
     if (error) throw new Error(error.message);
     this.playerPhotoCache.delete(playerId);
     this.playerPhotoBytesCache.delete(playerId);
+    const label = existing?.name
+      ? `${existing.name}${existing.employee_id ? ` [${existing.employee_id}]` : ''}`
+      : playerId;
+    void this.recordActivityLog({
+      actionType: 'PLAYER_DELETED',
+      category: 'player',
+      title: `Player Deleted — ${existing?.name || 'Pool Player'}`,
+      details: `Removed ${label} from the Players Pool.`,
+      targetName: label,
+    });
   }
 
   async bulkDeletePlayers(playerIds: string[], soldPlayerIds: string[] = []): Promise<void> {
     if (playerIds.length === 0) return;
     const client = this.requireClient();
+    const deletedLabels: string[] = [];
+    for (const chunk of chunkItems(playerIds)) {
+      const { data: rows } = await client
+        .from('players')
+        .select('name, employee_id')
+        .in('id', chunk);
+      for (const r of rows ?? []) {
+        deletedLabels.push(`${r.name}${r.employee_id ? ` [${r.employee_id}]` : ''}`);
+      }
+    }
     for (const soldId of soldPlayerIds) {
       await client.rpc('admin_revert_sold_player', { p_player_id: soldId });
     }
@@ -930,6 +1083,14 @@ class SupabaseBackend implements AuctionBackendAdapter {
       this.playerPhotoCache.delete(pid);
       this.playerPhotoBytesCache.delete(pid);
     }
+    const preview = deletedLabels.slice(0, 6).join(', ');
+    void this.recordActivityLog({
+      actionType: 'PLAYERS_BULK_DELETED',
+      category: 'player',
+      title: `Deleted ${playerIds.length} Player(s)`,
+      details: `Removed ${playerIds.length} player(s) from pool${preview ? `: ${preview}${deletedLabels.length > 6 ? ` +${deletedLabels.length - 6} more` : ''}` : '.'}`,
+      targetName: `${playerIds.length} players`,
+    });
   }
 
   async bulkImportPlayers(players: Omit<Player, 'id' | 'status'>[]): Promise<void> {
@@ -950,6 +1111,13 @@ class SupabaseBackend implements AuctionBackendAdapter {
     }));
     const { error } = await this.requireClient().from('players').insert(rows);
     if (error) throw new Error(error.message);
+    void this.recordActivityLog({
+      actionType: 'PLAYERS_IMPORTED',
+      category: 'player',
+      title: `Imported ${players.length} Player(s)`,
+      details: `Bulk imported ${players.length} player(s) into the Available pool.`,
+      targetName: `${players.length} players`,
+    });
   }
 
   async reAuctionUnsold(playerIds?: string[]): Promise<void> {
@@ -963,10 +1131,24 @@ class SupabaseBackend implements AuctionBackendAdapter {
           .in('id', chunk);
         if (error) throw new Error(error.message);
       }
+      void this.recordActivityLog({
+        actionType: 'UNSOLD_REOPENED',
+        category: 'player',
+        title: `Re-opened ${playerIds.length} Unsold Player(s)`,
+        details: `Returned ${playerIds.length} unsold player(s) back to Available pool.`,
+        targetName: `${playerIds.length} players`,
+      });
       return;
     }
     const { error } = await client.from('players').update({ status: 'available' }).eq('status', 'unsold');
     if (error) throw new Error(error.message);
+    void this.recordActivityLog({
+      actionType: 'UNSOLD_REOPENED',
+      category: 'player',
+      title: 'All Unsold Players Re-opened',
+      details: 'Returned all Unsold players back to the Available pool.',
+      targetName: 'All unsold players',
+    });
   }
 
   async createBidderAccount(input: CreateBidderInput): Promise<void> {
@@ -1109,7 +1291,13 @@ class SupabaseBackend implements AuctionBackendAdapter {
   }
 
   async approvePlayerRegistration(regId: string): Promise<string> {
-    const { data, error } = await this.requireClient().rpc('admin_approve_player_registration', {
+    const client = this.requireClient();
+    const { data: regInfo } = await client
+      .from('player_registrations')
+      .select('name, employee_id')
+      .eq('id', regId)
+      .maybeSingle();
+    const { data, error } = await client.rpc('admin_approve_player_registration', {
       p_reg_id: regId,
     });
     if (error) throw new Error(error.message);
@@ -1118,27 +1306,83 @@ class SupabaseBackend implements AuctionBackendAdapter {
       this.playerPhotoCache.set(playerId, this.regPhotoCache.get(regId) ?? null);
       this.playerPhotoBytesCache.delete(playerId);
     }
+    const label = regInfo?.name
+      ? `${regInfo.name}${regInfo.employee_id ? ` [${regInfo.employee_id}]` : ''}`
+      : 'Registered player';
+    void this.recordActivityLog({
+      actionType: 'PLAYER_APPROVED',
+      category: 'registration',
+      title: `Player Approved — ${regInfo?.name || 'Pool Entry'}`,
+      details: `${label} approved from Player Registration Queue into the Auction Pool.`,
+      targetName: label,
+    });
     return playerId;
   }
 
   async approveSelectedPlayerRegistrations(regIds: string[]): Promise<number> {
-    return this.runBatchApproval(regIds);
+    const count = await this.runBatchApproval(regIds);
+    if (count > 0) {
+      void this.recordActivityLog({
+        actionType: 'PLAYER_APPROVED',
+        category: 'registration',
+        title: `Approved ${count} Selected Registration(s)`,
+        details: `Entered ${count} selected player registration(s) into the live Auction Pool.`,
+        targetName: `${count} players`,
+      });
+    }
+    return count;
   }
 
   async approveAllPlayerRegistrations(): Promise<number> {
-    return this.runBatchApproval(null);
+    const count = await this.runBatchApproval(null);
+    if (count > 0) {
+      void this.recordActivityLog({
+        actionType: 'PLAYER_APPROVED',
+        category: 'registration',
+        title: `Approved All Pending (${count} Player(s))`,
+        details: `Entered ${count} pending player registration(s) into the live Auction Pool.`,
+        targetName: `${count} players`,
+      });
+    }
+    return count;
   }
 
   async rejectPlayerRegistration(regId: string): Promise<void> {
-    const { error } = await this.requireClient().rpc('admin_reject_player_registration', {
+    const client = this.requireClient();
+    const { data: regInfo } = await client
+      .from('player_registrations')
+      .select('name, employee_id')
+      .eq('id', regId)
+      .maybeSingle();
+    const { error } = await client.rpc('admin_reject_player_registration', {
       p_reg_id: regId,
     });
     if (error) throw new Error(error.message);
+    const label = regInfo?.name
+      ? `${regInfo.name}${regInfo.employee_id ? ` [${regInfo.employee_id}]` : ''}`
+      : regId;
+    void this.recordActivityLog({
+      actionType: 'REGISTRATION_REJECTED',
+      category: 'registration',
+      title: `Registration Rejected — ${regInfo?.name || 'Player'}`,
+      details: `Marked ${label} registration as rejected.`,
+      targetName: label,
+    });
   }
 
   async deletePlayerRegistrations(regIds: string[]): Promise<void> {
     if (regIds.length === 0) return;
     const client = this.requireClient();
+    const labels: string[] = [];
+    for (const chunk of chunkItems(regIds)) {
+      const { data: rows } = await client
+        .from('player_registrations')
+        .select('name, employee_id')
+        .in('id', chunk);
+      for (const r of rows ?? []) {
+        labels.push(`${r.name}${r.employee_id ? ` [${r.employee_id}]` : ''}`);
+      }
+    }
     for (const chunk of chunkItems(regIds)) {
       const { error } = await client.from('player_registrations').delete().in('id', chunk);
       if (error) throw new Error(error.message);
@@ -1146,6 +1390,14 @@ class SupabaseBackend implements AuctionBackendAdapter {
     for (const id of regIds) {
       this.regPhotoCache.delete(id);
     }
+    const preview = labels.slice(0, 6).join(', ');
+    void this.recordActivityLog({
+      actionType: 'REGISTRATION_DELETED',
+      category: 'registration',
+      title: `Deleted ${regIds.length} Registration(s)`,
+      details: `Removed ${regIds.length} player registration record(s)${preview ? `: ${preview}${labels.length > 6 ? ` +${labels.length - 6} more` : ''}` : '.'}`,
+      targetName: `${regIds.length} registrations`,
+    });
   }
 
   async deleteCaptain(userId: string): Promise<void> {
@@ -1172,13 +1424,35 @@ class SupabaseBackend implements AuctionBackendAdapter {
     if (updates.displayName !== undefined) payload.display_name = updates.displayName;
     const { error } = await this.requireClient().from('profiles').update(payload).eq('id', userId);
     if (error) throw new Error(error.message);
+    if (updates.approved !== undefined) {
+      void this.recordActivityLog({
+        actionType: 'CAPTAIN_STATUS_CHANGED',
+        category: 'captain',
+        title: `Captain ${updates.approved ? 'Approved' : 'Suspended'}`,
+        details: `Updated portal access status (${updates.approved ? 'Approved' : 'Suspended'}) for captain ID ${userId.slice(0, 8)}.`,
+        targetName: userId,
+      });
+    }
   }
 
   async revertSoldPlayer(playerId: string): Promise<void> {
-    const { error } = await this.requireClient().rpc('admin_revert_sold_player', {
+    const client = this.requireClient();
+    const { data: existing } = await client
+      .from('players')
+      .select('name, sold_price')
+      .eq('id', playerId)
+      .maybeSingle();
+    const { error } = await client.rpc('admin_revert_sold_player', {
       p_player_id: playerId,
     });
     if (error) throw new Error(error.message);
+    void this.recordActivityLog({
+      actionType: 'PLAYER_REVERTED',
+      category: 'captain',
+      title: `Player Reverted to Pool — ${existing?.name || 'Player'}`,
+      details: `Reverted ${existing?.name || playerId}${existing?.sold_price ? ` (₹${Number(existing.sold_price).toLocaleString('en-IN')} refunded)` : ''} back to Available pool.`,
+      targetName: existing?.name || playerId,
+    });
   }
 
   async assignManualPurchase(input: {
@@ -1330,13 +1604,27 @@ class SupabaseBackend implements AuctionBackendAdapter {
     const eventProfile = createEventProfile(settings.eventProfile, settings.auctionName);
     cacheEventProfile(eventProfile);
 
+    const client = this.requireClient();
+    const { data: existingRow } = await client
+      .from('auction_settings')
+      .select('sponsors')
+      .eq('id', 1)
+      .maybeSingle();
+    const logsMarker = Array.isArray(existingRow?.sponsors)
+      ? existingRow.sponsors.find((s: { id?: string }) => s?.id === ACTIVITY_LOGS_MARKER_ID)
+      : undefined;
+
     const visibleSponsors = (settings.sponsors ?? []).filter(
-      (s) => s.id !== CATEGORY_RULES_MARKER_ID && s.id !== EVENT_PROFILE_MARKER_ID
+      (s) =>
+        s.id !== CATEGORY_RULES_MARKER_ID &&
+        s.id !== EVENT_PROFILE_MARKER_ID &&
+        s.id !== ACTIVITY_LOGS_MARKER_ID
     );
     const syncedSponsors = [
       ...visibleSponsors,
       { id: CATEGORY_RULES_MARKER_ID, name: JSON.stringify(rules) },
       { id: EVENT_PROFILE_MARKER_ID, name: JSON.stringify(eventProfile) },
+      ...(logsMarker ? [logsMarker] : []),
     ];
 
     const baseUpdate: Record<string, unknown> = {
@@ -1358,7 +1646,6 @@ class SupabaseBackend implements AuctionBackendAdapter {
       updated_at: new Date().toISOString(),
     };
 
-    const client = this.requireClient();
     const { error } = await client
       .from('auction_settings')
       .update({ ...baseUpdate, category_rules: rules })
@@ -1392,14 +1679,35 @@ class SupabaseBackend implements AuctionBackendAdapter {
           .eq('category', 'Girls'),
       ]);
     }
+    void this.recordActivityLog({
+      actionType: 'SETTINGS_UPDATED',
+      category: 'system',
+      title: 'Rules / Event Profile Updated',
+      details: `${eventProfile.eventName} • Team Budget ₹${rules.teamBudget.toLocaleString('en-IN')}, Boys ${rules.categories.Boys.slots}@₹${rules.categories.Boys.basePrice.toLocaleString('en-IN')}, Girls ${rules.categories.Girls.slots}@₹${rules.categories.Girls.basePrice.toLocaleString('en-IN')}.`,
+      targetName: eventProfile.eventName,
+    });
   }
 
   async applyBoosterPenalty(userId: string, delta: number): Promise<void> {
-    const { error } = await this.requireClient().rpc('admin_booster_penalty', {
+    const client = this.requireClient();
+    const { data: cap } = await client
+      .from('profiles')
+      .select('display_name, team_name')
+      .eq('id', userId)
+      .maybeSingle();
+    const { error } = await client.rpc('admin_booster_penalty', {
       p_user_id: userId,
       p_delta: delta,
     });
     if (error) throw new Error(error.message);
+    const teamLabel = cap?.team_name || 'Captain Team';
+    void this.recordActivityLog({
+      actionType: 'CAPTAIN_BOOSTER_PENALTY',
+      category: 'captain',
+      title: `${delta >= 0 ? 'Booster Applied' : 'Penalty Applied'} — ${teamLabel}`,
+      details: `${delta >= 0 ? '+' : '-'}₹${Math.abs(delta).toLocaleString('en-IN')} adjustment applied to ${cap?.display_name ? `${cap.display_name} (${teamLabel})` : teamLabel}.`,
+      targetName: teamLabel,
+    });
   }
 
   async fetchEventProfile(): Promise<EventProfile> {

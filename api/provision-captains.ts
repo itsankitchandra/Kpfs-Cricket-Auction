@@ -14,6 +14,56 @@ interface CaptainPayloadItem {
   playerNames?: string[];
 }
 
+async function recordAuditEvent(
+  supabaseAdmin: any,
+  entry: {
+    actionType: string;
+    category: 'player' | 'registration' | 'captain' | 'system';
+    title: string;
+    details: string;
+    actorName?: string;
+    targetName?: string;
+  }
+): Promise<void> {
+  try {
+    const { error } = await supabaseAdmin.from('activity_logs').insert({
+      action_type: entry.actionType,
+      category: entry.category,
+      title: entry.title,
+      details: entry.details,
+      actor_name: entry.actorName ?? 'Admin Host',
+      target_name: entry.targetName ?? null,
+    });
+    if (!error) return;
+    const { data: settingsRow } = await supabaseAdmin
+      .from('auction_settings')
+      .select('sponsors')
+      .eq('id', 1)
+      .maybeSingle();
+    const rawSponsors = Array.isArray(settingsRow?.sponsors) ? [...settingsRow.sponsors] : [];
+    const idx = rawSponsors.findIndex((s: any) => s?.id === '__kpfs_activity_logs__');
+    let logs: any[] = [];
+    if (idx >= 0 && typeof rawSponsors[idx]?.name === 'string') {
+      try {
+        const parsed = JSON.parse(rawSponsors[idx].name);
+        if (Array.isArray(parsed)) logs = parsed;
+      } catch {
+        logs = [];
+      }
+    }
+    const next = [
+      { id: crypto.randomUUID(), ...entry, createdAt: new Date().toISOString() },
+      ...logs,
+    ].slice(0, 250);
+    const marker = { id: '__kpfs_activity_logs__', name: JSON.stringify(next) };
+    if (idx >= 0) rawSponsors[idx] = marker;
+    else rawSponsors.push(marker);
+    await supabaseAdmin.from('auction_settings').update({ sponsors: rawSponsors }).eq('id', 1);
+  } catch {
+    // non-fatal
+  }
+}
+
 const EVENT_PROFILE_MARKER_ID = '__kpfs_event_profile__';
 
 function sanitizeTeamLogoUrl(raw: unknown): string | null {
@@ -599,6 +649,27 @@ export default async function handler(req: any, res: any) {
 
   if (fallbackLogosToPersist.length > 0) {
     await persistFallbackTeamLogos(supabaseAdmin, fallbackLogosToPersist);
+  }
+
+  if (provisioned.length > 0) {
+    const preview = provisioned
+      .slice(0, 5)
+      .map((c) => `${c.captainName} (${c.teamName})`)
+      .join(', ');
+    await recordAuditEvent(supabaseAdmin, {
+      actionType: 'CAPTAIN_INVITED',
+      category: 'captain',
+      title:
+        provisioned.length === 1
+          ? `Captain Invited — ${provisioned[0].teamName}`
+          : `Invited ${provisioned.length} Captains`,
+      details: `${preview}${provisioned.length > 5 ? ` +${provisioned.length - 5} more` : ''}${totalPlayersAdded > 0 ? ` • Added ${totalPlayersAdded} roster player(s)` : ''}.`,
+      actorName: 'Admin Host',
+      targetName:
+        provisioned.length === 1
+          ? `${provisioned[0].captainName} (${provisioned[0].teamName})`
+          : `${provisioned.length} captains`,
+    });
   }
 
   return res.status(200).json({

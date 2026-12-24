@@ -705,5 +705,38 @@ grant execute on function public.submit_player_registration(
   text, text, text, text, integer, integer, integer, numeric, numeric, text, text, text, text, text
 ) to anon, authenticated, service_role;
 
+-- 7. Non-Bidding Administrative & Registration Audit Logs Table
+create table if not exists public.activity_logs (
+  id uuid primary key default gen_random_uuid(),
+  action_type text not null,
+  category text not null check (category in ('player', 'registration', 'captain', 'system')) default 'system',
+  title text not null,
+  details text not null,
+  actor_name text,
+  target_name text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_activity_logs_created
+  on public.activity_logs (created_at desc);
+
+create index if not exists idx_activity_logs_category_created
+  on public.activity_logs (category, created_at desc);
+
+alter table public.activity_logs enable row level security;
+
+drop policy if exists "Admin read activity_logs" on public.activity_logs;
+create policy "Admin read activity_logs"
+on public.activity_logs for select
+using (public.is_admin());
+
+drop policy if exists "Admin insert activity_logs" on public.activity_logs;
+create policy "Admin insert activity_logs"
+on public.activity_logs for insert
+with check (public.is_admin());
+
+grant select, insert on public.activity_logs to authenticated;
+grant all on public.activity_logs to service_role;
+
 revoke all on function public.spin_casino_roulette(text, text, boolean, uuid[]) from public, anon;
 grant execute on function public.spin_casino_roulette(text, text, boolean, uuid[]) to authenticated, service_role;

@@ -1,4 +1,55 @@
+import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+
+async function recordAuditEvent(
+  supabaseAdmin: any,
+  entry: {
+    actionType: string;
+    category: 'player' | 'registration' | 'captain' | 'system';
+    title: string;
+    details: string;
+    actorName?: string;
+    targetName?: string;
+  }
+): Promise<void> {
+  try {
+    const { error } = await supabaseAdmin.from('activity_logs').insert({
+      action_type: entry.actionType,
+      category: entry.category,
+      title: entry.title,
+      details: entry.details,
+      actor_name: entry.actorName ?? 'Admin Host',
+      target_name: entry.targetName ?? null,
+    });
+    if (!error) return;
+    const { data: settingsRow } = await supabaseAdmin
+      .from('auction_settings')
+      .select('sponsors')
+      .eq('id', 1)
+      .maybeSingle();
+    const rawSponsors = Array.isArray(settingsRow?.sponsors) ? [...settingsRow.sponsors] : [];
+    const idx = rawSponsors.findIndex((s: any) => s?.id === '__kpfs_activity_logs__');
+    let logs: any[] = [];
+    if (idx >= 0 && typeof rawSponsors[idx]?.name === 'string') {
+      try {
+        const parsed = JSON.parse(rawSponsors[idx].name);
+        if (Array.isArray(parsed)) logs = parsed;
+      } catch {
+        logs = [];
+      }
+    }
+    const next = [
+      { id: crypto.randomUUID(), ...entry, createdAt: new Date().toISOString() },
+      ...logs,
+    ].slice(0, 250);
+    const marker = { id: '__kpfs_activity_logs__', name: JSON.stringify(next) };
+    if (idx >= 0) rawSponsors[idx] = marker;
+    else rawSponsors.push(marker);
+    await supabaseAdmin.from('auction_settings').update({ sponsors: rawSponsors }).eq('id', 1);
+  } catch {
+    // non-fatal
+  }
+}
 
 interface UpdateCaptainRequestBody {
   userId?: string;
@@ -330,6 +381,22 @@ export default async function handler(req: any, res: any) {
       .update({ updated_at: new Date().toISOString() })
       .eq('id', 1);
   }
+
+  const changeNotes: string[] = [];
+  if (password.length > 0) changeNotes.push('password updated');
+  if (hasLogoField) changeNotes.push(nextTeamLogoUrl ? 'team logo set' : 'team logo removed');
+  if (nextTotal !== oldTotal) changeNotes.push(`purse ₹${nextTotal.toLocaleString('en-IN')}`);
+  if (typeof body.approved === 'boolean' && body.approved !== Boolean(target.approved)) {
+    changeNotes.push(approved ? 'approved' : 'suspended');
+  }
+  await recordAuditEvent(supabaseAdmin, {
+    actionType: 'CAPTAIN_UPDATED',
+    category: 'captain',
+    title: `Captain Updated — ${teamName}`,
+    details: `${displayName} (${teamName} [${teamCode}])${changeNotes.length ? ` • ${changeNotes.join(', ')}` : ' profile edited'}.`,
+    actorName: 'Admin Host',
+    targetName: `${displayName} (${teamName})`,
+  });
 
   return res.status(200).json({ ok: true, profile: updatedProfile });
 }

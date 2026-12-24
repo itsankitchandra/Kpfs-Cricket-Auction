@@ -5,6 +5,7 @@ import {
   ClipboardList,
   Disc3,
   Gavel,
+  History,
   LogOut,
   MonitorPlay,
   ShieldCheck,
@@ -25,6 +26,7 @@ import { AdminPlayersTab } from './admin/AdminPlayersTab';
 import { AdminBiddersTab } from './admin/AdminBiddersTab';
 import { AdminRulesResultsTab } from './admin/AdminRulesResultsTab';
 import { AdminEventProfileTab } from './admin/AdminEventProfileTab';
+import { AdminLogsTab } from './admin/AdminLogsTab';
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'stage', label: 'Stage', icon: Gavel },
@@ -33,6 +35,7 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ComponentType<{ cla
   { id: 'bidders', label: 'Teams', icon: ShieldCheck },
   { id: 'settings', label: 'Rules', icon: BarChart3 },
   { id: 'event', label: 'Event Profile', icon: Award },
+  { id: 'logs', label: 'Logs', icon: History },
 ];
 
 const EMPTY_READINESS: LobbyReadiness = {
@@ -376,6 +379,7 @@ export const AdminPortal: React.FC = () => {
         {activeTab === 'event' && (
           <AdminEventProfileTab snapshot={snapshot} onRefresh={refresh} />
         )}
+        {activeTab === 'logs' && <AdminLogsTab snapshot={snapshot} />}
       </main>
 
       {snapshot.stage.rouletteOpen && snapshot.stage.rouletteSpinId && (() => {

@@ -31,7 +31,28 @@ export type PlayerStatus = 'available' | 'sold' | 'unsold';
 
 export type StageStatus = 'waiting' | 'live' | 'paused' | 'sold' | 'unsold';
 
-export type AdminTab = 'stage' | 'dashboards' | 'players' | 'bidders' | 'settings' | 'event';
+export type AdminTab =
+  | 'stage'
+  | 'dashboards'
+  | 'players'
+  | 'bidders'
+  | 'settings'
+  | 'event'
+  | 'logs';
+
+export type ActivityLogCategory = 'player' | 'registration' | 'captain' | 'system';
+
+export interface ActivityLogEntry {
+  id: string;
+  actionType: string;
+  category: ActivityLogCategory;
+  title: string;
+  details: string;
+  actorName?: string;
+  targetName?: string;
+  source: 'audit' | 'history';
+  createdAt: string;
+}
 
 export interface WelcomeAutoCycleResult {
   advanced: boolean;

@@ -159,5 +159,19 @@ export default async function handler(req: any, res: any) {
     });
   }
 
+  try {
+    const targetName = `${cleanName}${cleanEmpId ? ` [${cleanEmpId}]` : ''}`;
+    await supabaseAdmin.from('activity_logs').insert({
+      action_type: 'PLAYER_REGISTERED',
+      category: 'registration',
+      title: 'New Player Registered',
+      details: `${targetName} registered via portal (${cleanCategory} • ${cleanRole}) • ${cleanEmail}.`,
+      actor_name: cleanName,
+      target_name: targetName,
+    });
+  } catch {
+    // Non-fatal if activity_logs table hasn't been created yet (historical builder still reads player_registrations)
+  }
+
   return res.status(200).json({ ok: true, id: result.data.id });
 }
