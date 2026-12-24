@@ -35,7 +35,8 @@ import { TeamLogoBadge } from '../../components/TeamLogoBadge';
 import { ImageCropModal } from '../../components/ImageCropModal';
 import { CaptainInviteModal } from '../../components/CaptainInviteModal';
 import { ModalPortal } from '../../components/ModalPortal';
-import { formatCurrency } from '../../utils/formatters';
+import { compressImageSrc, formatCurrency } from '../../utils/formatters';
+import { generatePassword } from '../../utils/password';
 import { calculateBidderMaxBid } from '../../utils/auctionLogic';
 import { pickDistinctCaptainColor } from '../../utils/batching';
 import type { ParsedCaptainGroup, ParsedInvitedPlayer } from '../../utils/captainImport';
@@ -52,6 +53,33 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
 
   const bidders = useMemo(() => profiles.filter((p) => p.role === 'user'), [profiles]);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [shrinkingLogos, setShrinkingLogos] = useState(false);
+  // Logos are downloaded by every screen, so large ones slow the whole auction down.
+  const heavyLogos = bidders.filter((b) => b.teamLogoUrl && /^data:image\/(png|jpeg);/i.test(b.teamLogoUrl) && b.teamLogoUrl.length > 40_000);
+
+  const handleShrinkLogos = async () => {
+    if (!window.confirm('Replace large team logos with smaller WebP copies? Image quality may change.')) return;
+    setShrinkingLogos(true);
+    let done = 0;
+    try {
+      // One at a time: every logo is stored in the same settings record.
+      for (const b of heavyLogos) {
+        const small = await compressImageSrc(b.teamLogoUrl!, 220, 0.85);
+        if (small.length >= b.teamLogoUrl!.length) continue;
+        await auctionBackend.updateCaptainLogo(b.id, small);
+        done++;
+      }
+      showToast(`Optimised ${done} team logo(s).`, 'success');
+    } catch (err) {
+      showToast(
+        `Optimised ${done} logo(s), then stopped: ${err instanceof Error ? err.message : 'save failed'}. Click again to continue.`,
+        'error'
+      );
+    } finally {
+      setShrinkingLogos(false);
+      void onRefresh().catch(() => {});
+    }
+  };
 
   // 2-Sheet Roster Excel Import State (Sheet 1: Captains, Sheet 2: Players)
   const [captainPreview, setCaptainPreview] = useState<ParsedCaptainGroup[] | null>(null);
@@ -107,7 +135,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
   const [newEmail, setNewEmail] = useState('');
   const [newDisplay, setNewDisplay] = useState('');
   const [newUsername, setNewUsername] = useState('');
-  const [newPassword, setNewPassword] = useState(() => `Kpfs@${Math.floor(1000 + Math.random() * 9000)}`);
+  const [newPassword, setNewPassword] = useState(generatePassword);
   const [newTeam, setNewTeam] = useState('');
   const [newColor, setNewColor] = useState(() => pickDistinctCaptainColor(bidders.length));
   const [newPurse, setNewPurse] = useState(settings.categoryRules?.teamBudget ?? 300000);
@@ -259,7 +287,12 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
     setEditSaving(true);
     setEditError(null);
     try {
-      await auctionBackend.updateCaptain({
+      const passwordOnly = cleanPassword && editDisplayName === editingBidder.displayName &&
+        editEmail === editingBidder.email && editUsername === (editingBidder.username || editingBidder.email.split('@')[0]) &&
+        editTeamName === editingBidder.teamName && editTeamCode === editingBidder.teamCode &&
+        editTeamColor === (editingBidder.teamColor || '#0DC0E8') && editTeamLogoUrl === (editingBidder.teamLogoUrl ?? null) &&
+        parsedPurse === editingBidder.totalPurse && editApproved === editingBidder.approved;
+      await auctionBackend.updateCaptain(passwordOnly ? { userId: editingBidder.id, password: cleanPassword } : {
         userId: editingBidder.id,
         displayName: editDisplayName.trim(),
         email: editEmail.trim().toLowerCase(),
@@ -272,7 +305,8 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
         totalPurse: parsedPurse,
         approved: editApproved,
       });
-      void onRefresh().catch(() => {});
+      setEditPassword('');
+      if (!passwordOnly) void onRefresh().catch(() => {});
       showToast(
         `Updated ${editDisplayName.trim()} (${editTeamName.trim()})${cleanPassword ? ' & password reset' : ''}!`,
         'success'
@@ -322,7 +356,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
             captainName: newDisplay.trim(),
             email: newEmail.trim(),
             username: normalizedUser,
-            password: newPassword.trim() || `Kpfs@${Math.floor(1000 + Math.random() * 9000)}`,
+            password: newPassword.trim() || generatePassword(),
             teamName: newTeam.trim(),
             teamColor: newColor,
             teamLogoUrl: newTeamLogoUrl,
@@ -341,7 +375,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
       setNewTeamLogoUrl(null);
       setInviteLogoError(false);
       setNewColor(pickDistinctCaptainColor(bidders.length + 1));
-      setNewPassword(`Kpfs@${Math.floor(1000 + Math.random() * 9000)}`);
+      setNewPassword(generatePassword());
       setInviteModalCaptains(created);
       const first = created[0];
       if (first?.emailStatus === 'sent') {
@@ -422,6 +456,17 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
               <List className="h-4 w-4" />
             </button>
           </div>
+
+          {heavyLogos.length > 0 && (
+            <button
+              type="button"
+              disabled={shrinkingLogos}
+              onClick={() => void handleShrinkLogos()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-60"
+            >
+              {shrinkingLogos ? 'Optimising logos…' : `Speed up: optimise ${heavyLogos.length} logo(s)`}
+            </button>
+          )}
 
           <button
             type="button"
@@ -1175,7 +1220,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                   <button
                     type="button"
                     onClick={() => {
-                      setEditPassword(`Kpfs@${Math.floor(1000 + Math.random() * 9000)}`);
+                      setEditPassword(generatePassword());
                       setShowEditPassword(true);
                     }}
                     className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-600 dark:text-[#0DC0E8] hover:underline"

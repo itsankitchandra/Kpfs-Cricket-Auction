@@ -413,7 +413,7 @@ export default async function handler(req: any, res: any) {
         .replace(/\s+/g, '.')
         .replace(/[^a-z0-9._-]/g, '') || email.split('@')[0];
 
-    const password = String(item.password || '').trim() || `Kpfs@${crypto.randomInt(1000, 9999)}`;
+    const password = String(item.password || '').trim() || `${crypto.randomBytes(12).toString('base64url')}aA1!`;
     const parsedPurse = Number(item.startingPurse);
     const startingPurse =
       Number.isFinite(parsedPurse) && parsedPurse > 0 ? Math.round(parsedPurse) : defaultTeamBudget;

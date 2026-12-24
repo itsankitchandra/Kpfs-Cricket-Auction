@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { generatePassword } from '../utils/password';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -106,7 +107,7 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
   const [staffName, setStaffName] = useState('');
   const [staffEmail, setStaffEmail] = useState('');
   const [staffPassword, setStaffPassword] = useState(
-    () => `Kpfs@${Math.floor(1000 + Math.random() * 9000)}`
+    generatePassword
   );
   const [creatingStaff, setCreatingStaff] = useState(false);
 
@@ -287,7 +288,7 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
       setCreateStaffOpen(false);
       setStaffName('');
       setStaffEmail('');
-      setStaffPassword(`Kpfs@${Math.floor(1000 + Math.random() * 9000)}`);
+      setStaffPassword(generatePassword());
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed creating account.', 'error');
     } finally {
@@ -855,7 +856,7 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
                 <button
                   type="button"
                   onClick={() => {
-                    setEditPassword(`Kpfs@${Math.floor(1000 + Math.random() * 9000)}`);
+                    setEditPassword(generatePassword());
                     setShowPass(true);
                   }}
                   className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0DC0E8] hover:underline"

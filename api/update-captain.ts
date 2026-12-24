@@ -24,10 +24,11 @@ async function recordAuditEvent(
     if (!error) return;
     const { data: settingsRow } = await supabaseAdmin
       .from('auction_settings')
-      .select('sponsors')
+      .select('sponsors, updated_at')
       .eq('id', 1)
       .maybeSingle();
-    const rawSponsors = Array.isArray(settingsRow?.sponsors) ? [...settingsRow.sponsors] : [];
+    if (!Array.isArray(settingsRow?.sponsors)) return;
+    const rawSponsors = [...settingsRow.sponsors];
     const idx = rawSponsors.findIndex((s: any) => s?.id === '__kpfs_activity_logs__');
     let logs: any[] = [];
     if (idx >= 0 && typeof rawSponsors[idx]?.name === 'string') {
@@ -45,7 +46,8 @@ async function recordAuditEvent(
     const marker = { id: '__kpfs_activity_logs__', name: JSON.stringify(next) };
     if (idx >= 0) rawSponsors[idx] = marker;
     else rawSponsors.push(marker);
-    await supabaseAdmin.from('auction_settings').update({ sponsors: rawSponsors }).eq('id', 1);
+    await supabaseAdmin.from('auction_settings').update({ sponsors: rawSponsors })
+      .eq('id', 1).eq('updated_at', settingsRow.updated_at);
   } catch {
     // non-fatal
   }
@@ -84,11 +86,12 @@ async function persistFallbackTeamLogo(
 ): Promise<void> {
   const { data: settingsRow } = await supabaseAdmin
     .from('auction_settings')
-    .select('auction_name, sponsors')
+    .select('auction_name, sponsors, updated_at')
     .eq('id', 1)
     .maybeSingle();
 
-  const rawSponsors = Array.isArray(settingsRow?.sponsors) ? [...settingsRow.sponsors] : [];
+  if (!Array.isArray(settingsRow?.sponsors)) throw new Error('Could not read logo settings.');
+  const rawSponsors = [...settingsRow.sponsors];
   const markerIdx = rawSponsors.findIndex((s: any) => s?.id === EVENT_PROFILE_MARKER_ID);
   let parsedEvent: Record<string, any> = {
     eventName: String(settingsRow?.auction_name || 'KPFS PREMIERE LEAGUE 2027').trim(),
@@ -99,7 +102,7 @@ async function persistFallbackTeamLogo(
     try {
       parsedEvent = JSON.parse(rawSponsors[markerIdx].name);
     } catch {
-      // Keep base object
+      throw new Error('Cannot safely update invalid event settings.');
     }
   }
   const existingLogos =
@@ -124,10 +127,11 @@ async function persistFallbackTeamLogo(
     rawSponsors.push(nextMarker);
   }
 
-  await supabaseAdmin
+  const { error, data } = await supabaseAdmin
     .from('auction_settings')
     .update({ sponsors: rawSponsors, updated_at: new Date().toISOString() })
-    .eq('id', 1);
+    .eq('id', 1).eq('updated_at', settingsRow.updated_at).select('id').maybeSingle();
+  if (error || !data) throw new Error('Logo save not confirmed. Reload and retry.');
 }
 
 function makeTeamCode(name: string): string {
@@ -166,21 +170,16 @@ export default async function handler(req: any, res: any) {
 
   const userId = String(body?.userId || '').trim();
 
-  // 1. Verify the caller and load the Captain records in parallel (nothing is written or returned before the Admin check)
-  const [{ data: userData, error: userErr }, targetResult, authResult] = await Promise.all([
-    supabaseAdmin.auth.getUser(jwt),
-    userId
-      ? supabaseAdmin.from('profiles').select('*').eq('id', userId).maybeSingle()
-      : Promise.resolve({ data: null, error: null }),
-    userId
-      ? supabaseAdmin.auth.admin.getUserById(userId)
-      : Promise.resolve({ data: { user: null }, error: null }),
-  ]);
+  const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(jwt);
   if (userErr || !userData.user) {
     return res.status(401).json({ error: userErr?.message || 'Invalid session token.' });
   }
 
-  // 2. Validate & normalize input fields (before the remaining lookups so they can run together)
+  if (!userId) return res.status(400).json({ error: 'Missing Captain userId.' });
+  const [{ data: callerProfile, error: callerErr }, targetResult] = await Promise.all([
+    supabaseAdmin.from('profiles').select('role, display_name, email').eq('id', userData.user.id).single(),
+    supabaseAdmin.from('profiles').select('*').eq('id', userId).maybeSingle(),
+  ]);
   const target = targetResult.data as Record<string, any> | null;
   const displayName = String(body.displayName ?? target?.display_name ?? '').trim();
   const teamName = String(body.teamName ?? target?.team_name ?? '').trim();
@@ -193,21 +192,6 @@ export default async function handler(req: any, res: any) {
   const username = rawUsername || email.split('@')[0].replace(/[^a-z0-9._-]/g, '') || 'captain';
   const emailValid = Boolean(email) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
-  const [{ data: callerProfile, error: callerErr }, { data: emailConflict }, { data: userConflict }] =
-    await Promise.all([
-      supabaseAdmin
-        .from('profiles')
-        .select('role, display_name, email')
-        .eq('id', userData.user.id)
-        .single(),
-      userId && emailValid
-        ? supabaseAdmin.from('profiles').select('id').ilike('email', email).neq('id', userId).limit(1).maybeSingle()
-        : Promise.resolve({ data: null }),
-      userId
-        ? supabaseAdmin.from('profiles').select('id').ilike('username', username).neq('id', userId).limit(1).maybeSingle()
-        : Promise.resolve({ data: null }),
-    ]);
-
   if (callerErr || !callerProfile || callerProfile.role !== 'admin') {
     return res.status(403).json({ error: 'Only Admins can update Captain accounts.' });
   }
@@ -216,9 +200,6 @@ export default async function handler(req: any, res: any) {
     ? `${callerProfile.display_name} (${userData.user.email || callerProfile.email || ''})`
     : String(userData.user.email || 'Admin Host');
 
-  if (!userId) {
-    return res.status(400).json({ error: 'Missing Captain userId.' });
-  }
   if (targetResult.error) {
     return res.status(400).json({ error: targetResult.error.message });
   }
@@ -255,6 +236,32 @@ export default async function handler(req: any, res: any) {
   if (password.length > 0 && password.length < 6) {
     return res.status(400).json({ error: 'Password must be at least 6 characters.' });
   }
+  if (hasLogoField && body.teamLogoUrl !== null && !nextTeamLogoUrl) {
+    return res.status(400).json({ error: 'Invalid or oversized logo.' });
+  }
+  const onlyField = Object.keys(body).filter((key) => key !== 'userId');
+  if (onlyField.length === 1 && (password || hasLogoField)) {
+    if (password) {
+      const { error } = await supabaseAdmin.auth.admin.updateUserById(userId, { password });
+      if (error) return res.status(400).json({ error: error.message });
+    } else {
+      if ('team_logo_url' in target) {
+        const { error } = await supabaseAdmin.from('profiles').update({ team_logo_url: nextTeamLogoUrl })
+          .eq('id', userId).select('id').single();
+        if (error) return res.status(400).json({ error: error.message });
+      }
+      try {
+        await persistFallbackTeamLogo(supabaseAdmin, userId, nextTeamLogoUrl ?? null);
+      } catch {
+        return res.status(409).json({ error: 'Logo save not confirmed. Reload and retry.' });
+      }
+    }
+    await recordAuditEvent(supabaseAdmin, {
+      actionType: 'CAPTAIN_UPDATED', category: 'captain', actorName, targetName: displayName,
+      title: `Captain Updated — ${teamName}`, details: password ? 'Password updated' : 'Team logo updated',
+    });
+    return res.status(200).json({ ok: true, profile: hasLogoField ? { ...target, team_logo_url: nextTeamLogoUrl } : target });
+  }
 
   // 3. Purse calculation guarding spent amount
   const oldTotal = Number(target.total_purse ?? 0);
@@ -276,6 +283,14 @@ export default async function handler(req: any, res: any) {
   const nextRemaining = Math.max(0, nextTotal - spent);
 
   // 4. Enforce unique Email and Username against other profiles
+  const [emailCheck, usernameCheck, authResult] = await Promise.all([
+    email !== target.email ? supabaseAdmin.from('profiles').select('id').ilike('email', email).neq('id', userId).limit(1).maybeSingle() : null,
+    username !== target.username ? supabaseAdmin.from('profiles').select('id').ilike('username', username).neq('id', userId).limit(1).maybeSingle() : null,
+    supabaseAdmin.auth.admin.getUserById(userId),
+  ]);
+  if (emailCheck?.error || usernameCheck?.error) return res.status(503).json({ error: 'Account checks unavailable. Retry shortly.' });
+  const emailConflict = emailCheck?.data;
+  const userConflict = usernameCheck?.data;
   if (emailConflict) {
     return res.status(400).json({ error: `Email "${email}" is already used by another account.` });
   }
@@ -339,8 +354,7 @@ export default async function handler(req: any, res: any) {
     team_name: teamName,
     team_code: teamCode,
     team_color: teamColor,
-    total_purse: nextTotal,
-    remaining_purse: nextRemaining,
+    ...(nextTotal !== oldTotal ? { total_purse: nextTotal, remaining_purse: nextRemaining } : {}),
     approved,
   };
   const payloadWithLogo =
@@ -386,9 +400,15 @@ export default async function handler(req: any, res: any) {
     changeNotes.push(approved ? 'approved' : 'suspended');
   }
 
-  // 7. Fallback logo marker, live-lot refresh and audit log are independent, so run them together
+  // The fallback audit and logo markers share the same row. Never write them concurrently.
+  if (logoFallbackNeeded) {
+    try {
+      await persistFallbackTeamLogo(supabaseAdmin, userId, nextTeamLogoUrl ?? null);
+    } catch {
+      return res.status(409).json({ error: 'Profile saved but logo not confirmed. Reload before retrying.' });
+    }
+  }
   await Promise.all([
-    logoFallbackNeeded ? persistFallbackTeamLogo(supabaseAdmin, userId, nextTeamLogoUrl ?? null) : null,
     (async () => {
       const { data: stateRow } = await supabaseAdmin
         .from('auction_state')

@@ -1,4 +1,5 @@
 import Papa from 'papaparse';
+import { generatePassword as makePassword } from './password';
 import * as XLSX from 'xlsx';
 import { PlayerRole } from '../types/auction';
 
@@ -34,11 +35,6 @@ function makeUsername(captainName: string, email: string): string {
     .replace(/^\.+|\.+$/g, '');
   if (fromName.length >= 3) return fromName;
   return (email.split('@')[0] || 'captain').toLowerCase().replace(/[^a-z0-9._-]/g, '');
-}
-
-function makePassword(): string {
-  const num = Math.floor(1000 + Math.random() * 9000);
-  return `Kpfs@${num}`;
 }
 
 function splitPlayersCell(raw: unknown): string[] {

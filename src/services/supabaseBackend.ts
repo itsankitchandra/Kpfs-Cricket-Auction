@@ -1,3 +1,4 @@
+import { generatePassword } from '../utils/password';
 import {
   ActivityLogCategory,
   ActivityLogEntry,
@@ -334,16 +335,24 @@ class SupabaseBackend implements AuctionBackendAdapter {
    * The settings row carries the uploaded team logos inside `sponsors` (over 1 MB), so check the small
    * columns first and only download `sponsors` again when `updated_at` shows the row really changed.
    */
-  private async fetchSettingsRow(): Promise<{
+  private pendingSettings?: ReturnType<SupabaseBackend['readSettingsRow']>;
+
+  private fetchSettingsRow() {
+    return this.pendingSettings ??= this.readSettingsRow().finally(() => {
+      this.pendingSettings = undefined;
+    });
+  }
+
+  private async readSettingsRow(): Promise<{
     data: Record<string, unknown> | null;
     error: { message: string } | null;
   }> {
     const client = this.requireClient();
-    const light = await client.from('auction_settings').select(SETTINGS_LIGHT_COLS).eq('id', 1).single();
-    const lightRow = light.data as Record<string, unknown> | null;
-    const updatedAt = String(lightRow?.updated_at ?? '');
-    if (!light.error && lightRow && updatedAt && this.settingsRowCache?.updatedAt === updatedAt) {
-      return { data: { ...this.settingsRowCache.row, ...lightRow }, error: null };
+    if (this.settingsRowCache?.updatedAt) {
+      const light = await client.from('auction_settings').select(SETTINGS_LIGHT_COLS).eq('id', 1).single();
+      if (!light.error && light.data?.updated_at === this.settingsRowCache.updatedAt) {
+        return { data: { ...this.settingsRowCache.row, ...light.data }, error: null };
+      }
     }
     const full = await client.from('auction_settings').select('*').eq('id', 1).single();
     const fullRow = full.data as Record<string, unknown> | null;
@@ -1358,7 +1367,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
           captainName: input.displayName,
           email: input.email,
           username: input.email.split('@')[0],
-          password: `Kpfs@${Math.floor(1000 + Math.random() * 9000)}`,
+          password: generatePassword(),
           teamName: input.teamName,
           teamColor: input.teamColor,
           startingPurse: input.startingPurse,
@@ -1604,7 +1613,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
     await this.callAdminApi('/api/delete-captain', { userId });
   }
 
-  async updateCaptain(input: UpdateCaptainInput): Promise<Profile> {
+  async updateCaptain(input: UpdateCaptainInput | { userId: string; password: string }): Promise<Profile> {
     const json = await this.callAdminApi<{ ok?: boolean; profile?: Record<string, unknown> }>(
       '/api/update-captain',
       input
@@ -1613,6 +1622,10 @@ class SupabaseBackend implements AuctionBackendAdapter {
       throw new Error('Failed updating Captain profile.');
     }
     return mapProfile(json.profile);
+  }
+
+  async updateCaptainLogo(userId: string, teamLogoUrl: string): Promise<void> {
+    await this.callAdminApi('/api/update-captain', { userId, teamLogoUrl });
   }
 
   async updateBidderProfile(userId: string, updates: Partial<Profile>): Promise<void> {

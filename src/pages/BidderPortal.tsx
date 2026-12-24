@@ -194,11 +194,20 @@ export const BidderPortal: React.FC = () => {
       const action = stageRef.current ? nextPollAction(seconds, connected) : 'full';
       if (action) void sync(action);
     }, 1000);
+    let presencePending = false;
     const syncPresenceNow = () => {
-      void auctionBackend.heartbeatPresence();
-      void auctionBackend.fetchLobbyReadiness().then(setReadiness).catch(() => {});
+      // Never stack heartbeats on a slow database.
+      if (presencePending) return;
+      presencePending = true;
+      void Promise.allSettled([
+        auctionBackend.heartbeatPresence(),
+        auctionBackend.fetchLobbyReadiness().then(setReadiness),
+      ]).then(() => {
+        presencePending = false;
+      });
     };
-    const hbInterval = window.setInterval(syncPresenceNow, 12000);
+    // The database counts a captain as online for at least 60s after a heartbeat.
+    const hbInterval = window.setInterval(syncPresenceNow, 25000);
     const onVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
         syncPresenceNow();

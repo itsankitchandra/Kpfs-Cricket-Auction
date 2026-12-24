@@ -206,7 +206,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     const exportCanvas = document.createElement('canvas');
     drawCrop(exportCanvas, outputSize, false);
     const dataUrl = transparent
-      ? exportCanvas.toDataURL('image/png')
+      ? exportCanvas.toDataURL('image/webp', 0.85)
       : exportCanvas.toDataURL('image/jpeg', 0.78);
     onConfirm(dataUrl);
   };

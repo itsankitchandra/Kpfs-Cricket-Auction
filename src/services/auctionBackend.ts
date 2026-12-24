@@ -236,7 +236,9 @@ export interface AuctionBackendAdapter {
   rejectPlayerRegistration(regId: string): Promise<void>;
   deletePlayerRegistrations(regIds: string[]): Promise<void>;
   deleteCaptain(userId: string): Promise<void>;
-  updateCaptain(input: UpdateCaptainInput): Promise<Profile>;
+  updateCaptain(input: UpdateCaptainInput | { userId: string; password: string }): Promise<Profile>;
+  /** Replaces only the team logo; every other Captain field stays as stored. */
+  updateCaptainLogo(userId: string, teamLogoUrl: string): Promise<void>;
   updateBidderProfile(userId: string, updates: Partial<Profile>): Promise<void>;
   applyBoosterPenalty(userId: string, delta: number): Promise<void>;
   revertSoldPlayer(playerId: string): Promise<void>;
