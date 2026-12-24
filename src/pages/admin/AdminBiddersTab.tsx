@@ -23,7 +23,6 @@ import {
 } from 'lucide-react';
 import {
   AdminSnapshot,
-  InvitedPlayerResult,
   Player,
   Profile,
   ProvisionedCaptainResult,
@@ -37,6 +36,7 @@ import { ImageCropModal } from '../../components/ImageCropModal';
 import { CaptainInviteModal } from '../../components/CaptainInviteModal';
 import { ModalPortal } from '../../components/ModalPortal';
 import { compressImageSrc, formatCurrency } from '../../utils/formatters';
+import { importPlayerRows } from '../../utils/playerImport';
 import { generatePassword } from '../../utils/password';
 import { calculateBidderMaxBid } from '../../utils/auctionLogic';
 import { pickDistinctCaptainColor } from '../../utils/batching';
@@ -90,9 +90,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
   const [inviteModalCaptains, setInviteModalCaptains] = useState<ProvisionedCaptainResult[] | null>(
     null
   );
-  const [invitePlayersResults, setInvitePlayersResults] = useState<InvitedPlayerResult[] | null>(
-    null
-  );
+
   const excelInputRef = useRef<HTMLInputElement | null>(null);
   const [isDraggingExcel, setIsDraggingExcel] = useState(false);
 
@@ -176,7 +174,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
       setCaptainPreview(captains);
       setPlayerPreview(sheetPlayers);
       showToast(
-        `Parsed ${captains.length} Captain(s) & ${sheetPlayers.length} Player(s). Click One-Click Invite Everyone!`,
+        `Parsed ${captains.length} Captain(s) & ${sheetPlayers.length} Player(s). Review, then confirm.`,
         'info'
       );
     } catch (err) {
@@ -202,7 +200,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
     setProvisioning(true);
     try {
       let createdCaptains: ProvisionedCaptainResult[] = [];
-      let invitedPlayers: InvitedPlayerResult[] = [];
+      let addedPlayers = 0;
 
       if (validCaptainRows.length > 0) {
         createdCaptains = await auctionBackend.provisionCaptains({
@@ -221,30 +219,21 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
       }
 
       if (validPlayerRows.length > 0) {
-        invitedPlayers = await auctionBackend.invitePlayers(
-          validPlayerRows.map((p) => ({
-            name: p.playerName,
-            email: p.email,
-            role: p.role,
-            tier: p.tier,
-          }))
-        );
+        addedPlayers = (await importPlayerRows(validPlayerRows, players, settings)).added;
       }
 
       await onRefresh();
       setCaptainPreview(null);
       setPlayerPreview(null);
       if (createdCaptains.length > 0) setInviteModalCaptains(createdCaptains);
-      if (invitedPlayers.length > 0) setInvitePlayersResults(invitedPlayers);
+      if (addedPlayers > 0) showToast(`Added ${addedPlayers} player(s) to the pool.`, 'success');
 
-      const capSent = createdCaptains.filter((c) => c.emailStatus === 'sent').length;
-      const plySent = invitedPlayers.filter((p) => p.emailStatus === 'sent').length;
-      showToast(
-        `Invited ${createdCaptains.length} Captain(s) (${capSent} emailed) & ${invitedPlayers.length} Player(s) (${plySent} emailed)!`,
-        'success'
-      );
+      if (createdCaptains.length > 0) {
+        const capSent = createdCaptains.filter((c) => c.emailStatus === 'sent').length;
+        showToast(`Added ${createdCaptains.length} Captain(s) (${capSent} emailed).`, 'success');
+      }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to invite everyone.', 'error');
+      showToast(err instanceof Error ? err.message : 'Failed to add captains and players.', 'error');
     } finally {
       setProvisioning(false);
     }
@@ -567,7 +556,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                 Workbook Preview • {validCaptainRows.length} Captain(s) &amp; {validPlayerRows.length} Player(s)
               </h3>
               <p className="text-xs text-slate-400">
-                Review Sheet 1 (Captains) &amp; Sheet 2 (Players), then click One-Click Invite Everyone.
+                Review Sheet 1 (Captains) &amp; Sheet 2 (Players), then confirm. Players go straight into the pool.
               </p>
             </div>
 
@@ -603,7 +592,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                 <Share2 className="h-4 w-4" />
                 {provisioning
                   ? 'Inviting Everyone...'
-                  : `One-Click Invite Everyone (${validCaptainRows.length} Captains & ${validPlayerRows.length} Players)`}
+                  : `Add Everyone (${validCaptainRows.length} Captains & ${validPlayerRows.length} Players)`}
               </button>
             </div>
           </div>
@@ -718,14 +707,14 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
           {playerPreview && playerPreview.length > 0 && (
             <div className="space-y-2 pt-2">
               <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-300">
-                Sheet 2 — Player Invitations ({playerPreview.length})
+                Sheet 2 — Players ({playerPreview.length})
               </div>
               <div className="overflow-x-auto rounded-xl border border-white/10">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead className="bg-slate-950 text-slate-400 uppercase">
                     <tr>
                       <th className="p-2.5">Player Name</th>
-                      <th className="p-2.5">Player Email</th>
+                      <th className="p-2.5">Category</th>
                       <th className="p-2.5">Role / Tier</th>
                       <th className="p-2.5">Status</th>
                     </tr>
@@ -737,7 +726,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                         className={row.errors.length > 0 ? 'bg-rose-500/10' : ''}
                       >
                         <td className="p-2.5 font-bold text-white">{row.playerName || '—'}</td>
-                        <td className="p-2.5 text-slate-300">{row.email || '—'}</td>
+                        <td className="p-2.5 text-slate-300">{row.category}</td>
                         <td className="p-2.5 text-slate-400">
                           {row.role} • {row.tier}
                         </td>
@@ -750,7 +739,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                           ) : (
                             <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
                               <CheckCircle2 className="h-3.5 w-3.5" />
-                              Will Send Player Invite Email
+                              Will Add To Pool
                             </span>
                           )}
                         </td>
@@ -764,49 +753,6 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
         </div>
       )}
 
-      {invitePlayersResults && invitePlayersResults.length > 0 && (
-        <div className="glass-card rounded-2xl border border-emerald-500/40 p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="font-geo text-base font-extrabold uppercase text-emerald-300">
-                Player Portal Invitation Emails ({invitePlayersResults.length})
-              </h3>
-              <p className="text-xs text-slate-400">
-                Invited players can register on the Player Portal and wait for your manual approval in the Players tab.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setInvitePlayersResults(null)}
-              className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-bold text-slate-300 hover:text-white"
-            >
-              Close
-            </button>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {invitePlayersResults.map((p) => (
-              <div
-                key={p.email}
-                className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs"
-              >
-                <div className="min-w-0">
-                  <div className="font-bold text-white truncate">{p.name}</div>
-                  <div className="text-[11px] text-slate-400 truncate">{p.email}</div>
-                </div>
-                <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                    p.emailStatus === 'sent'
-                      ? 'bg-emerald-500/20 text-emerald-300'
-                      : 'bg-amber-500/20 text-amber-300'
-                  }`}
-                >
-                  {p.emailStatus === 'sent' ? 'Emailed' : 'Saved'}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {bidders.length === 0 ? (
         <div className="glass-card rounded-2xl p-12 text-center text-slate-400">

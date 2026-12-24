@@ -7,7 +7,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   UserCheck,
-  UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -215,16 +214,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ accessNotice = null }) => 
           </p>
         </div>
 
-        {/* Public Player Self-Registration Link */}
-        <div className="flex justify-center">
-          <a
-            href="/player-registration"
-            className="h-11 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-4 text-xs font-bold text-slate-200 hover:border-[#0DC0E8]/50 hover:bg-[#0DC0E8]/10 transition"
-          >
-            <UserPlus className="h-4 w-4 text-[#0DC0E8]" />
-            Player Registration Portal
-          </a>
-        </div>
       </motion.div>
     </div>
   );

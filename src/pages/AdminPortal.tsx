@@ -3,7 +3,6 @@ import {
   Award,
   BarChart3,
   ClipboardList,
-  Disc3,
   Gavel,
   LogOut,
   MonitorPlay,
@@ -16,10 +15,9 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { auctionBackend } from '../services/backend';
 import { AdminSnapshot, AdminTab, LobbyReadiness, Profile } from '../types/auction';
-import { createEventProfile, syncDocumentTitle } from '../utils/auctionLogic';
+import { syncDocumentTitle } from '../utils/auctionLogic';
 import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
-import { CenterCasinoRouletteStage } from '../components/CenterCasinoRouletteStage';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { AdminStageTab } from './admin/AdminStageTab';
 
@@ -59,19 +57,13 @@ export const AdminPortal: React.FC = () => {
   const { profile, signOut } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>('stage');
   const [core, setSnapshot] = useState<Omit<AdminSnapshot, 'registrations'> | null>(null);
-  const [registrations, setRegistrations] = useState<AdminSnapshot['registrations'] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [registrationsFailed, setRegistrationsFailed] = useState(false);
   const snapshot = useMemo(
-    () => core && { ...core, registrations: registrations ?? [] },
-    [core, registrations]
+    () => core && { ...core, registrations: [] },
+    [core]
   );
   const soldCount = useMemo(() => core?.players.filter((p) => p.status === 'sold').length ?? 0, [core?.players]);
   const bidderCount = useMemo(() => core?.profiles.filter((p) => p.role === 'user').length ?? 0, [core?.profiles]);
-  const pendingRegistrationCount = useMemo(
-    () => registrations?.filter((r) => r.status === 'pending').length ?? 0,
-    [registrations]
-  );
   const [readiness, setReadiness] = useState<LobbyReadiness>(EMPTY_READINESS);
   const [realtimeOnlineIds, setRealtimeOnlineIds] = useState<string[]>([]);
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -83,32 +75,9 @@ export const AdminPortal: React.FC = () => {
   const liveInFlightRef = useRef(false);
   const liveRevision = useRef(0);
   const initialLiveSyncNeeded = useRef(false);
-  const registrationRequest = useRef<Promise<void> | null>(null);
-  const registrationQueued = useRef(false);
   const readinessInFlight = useRef(false);
   const activeTabRef = useRef<AdminTab>(activeTab);
   activeTabRef.current = activeTab;
-
-  const refreshRegistrations = useCallback((): Promise<void> => {
-    if (registrationRequest.current) {
-      registrationQueued.current = true;
-      return registrationRequest.current;
-    }
-    registrationRequest.current = auctionBackend.fetchAdminRegistrations()
-      .then((rows) => {
-        setRegistrations(rows);
-        setRegistrationsFailed(false);
-      })
-      .catch(() => setRegistrationsFailed(true))
-      .finally(() => {
-        registrationRequest.current = null;
-        if (registrationQueued.current) {
-          registrationQueued.current = false;
-          return refreshRegistrations();
-        }
-      });
-    return registrationRequest.current;
-  }, []);
 
   const refreshReadiness = useCallback(async () => {
     if (readinessInFlight.current) return;
@@ -153,12 +122,8 @@ export const AdminPortal: React.FC = () => {
 
   const refresh = useCallback(async () => {
     void refreshReadiness();
-    if (activeTabRef.current === 'players') {
-      await Promise.all([refreshCore(), refreshRegistrations()]);
-    } else {
-      await refreshCore();
-    }
-  }, [refreshCore, refreshReadiness, refreshRegistrations]);
+    await refreshCore();
+  }, [refreshCore, refreshReadiness]);
 
   const refreshLiveFeed = useCallback(async () => {
     if (liveInFlightRef.current || refreshInFlightRef.current) return;
@@ -219,13 +184,11 @@ export const AdminPortal: React.FC = () => {
     if (!profile || !profile.approved || profile.role !== 'admin') return undefined;
     const syncAll = () => {
       void refreshCore();
-      void refreshRegistrations();
       void refreshReadiness();
     };
     syncAll();
     let connected = false;
     let coreTimer: number | undefined;
-    let registrationTimer: number | undefined;
 
     const scheduleRealtimeRefresh = () => {
       if (document.hidden || coreTimer !== undefined) return;
@@ -241,13 +204,6 @@ export const AdminPortal: React.FC = () => {
       scheduleRealtimeRefresh,
       {
         onConnectionChange: (online) => { connected = online; },
-        onRegistrationChange: () => {
-          if (document.hidden || registrationTimer !== undefined) return;
-          registrationTimer = window.setTimeout(() => {
-            registrationTimer = undefined;
-            if (!document.hidden) void refreshRegistrations();
-          }, 300);
-        },
         onProfileUpdate: (updated, hasLogo) => {
           // Captain heartbeats change last_seen_at, not the displayed profile.
           setSnapshot((prev) => {
@@ -305,7 +261,6 @@ export const AdminPortal: React.FC = () => {
       seconds++;
       if (seconds % 15 === 0) {
         if (!refreshInFlightRef.current) void refreshCore();
-        if (!registrationRequest.current) void refreshRegistrations();
       } else if (activeTabRef.current === 'stage' && (!connected || seconds % 5 === 0)) {
         void refreshLiveFeed();
       }
@@ -320,12 +275,11 @@ export const AdminPortal: React.FC = () => {
     return () => {
       document.removeEventListener('visibilitychange', resume);
       window.clearTimeout(coreTimer);
-      window.clearTimeout(registrationTimer);
       unsub();
       unsubPresence();
       window.clearInterval(timer);
     };
-  }, [profile?.id, profile?.approved, profile?.role, profile?.teamName, refreshCore, refreshLiveFeed, refreshReadiness, refreshRegistrations]);
+  }, [profile?.id, profile?.approved, profile?.role, profile?.teamName, refreshCore, refreshLiveFeed, refreshReadiness]);
 
   // Auto-return stage & projector back to centered Roulette Wheel ~3.1s after SOLD / UNSOLD verdict
   useEffect(() => {
@@ -404,7 +358,6 @@ export const AdminPortal: React.FC = () => {
             {ADMIN_TABS.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
-              const showPendingBadge = tab.id === 'players' && pendingRegistrationCount > 0;
               return (
                 <button
                   key={tab.id}
@@ -413,9 +366,7 @@ export const AdminPortal: React.FC = () => {
                     if (tab.id === 'stage' && activeTab !== 'stage') void refreshLiveFeed();
                     setActiveTab(tab.id);
                   }}
-                  className={`relative h-8 flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition ${
-                    showPendingBadge ? 'mr-1' : ''
-                  } ${
+                  className={`h-8 flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition ${
                     active
                       ? 'kpfs-gradient text-white shadow-sm'
                       : 'text-slate-400 hover:bg-white/5 hover:text-white border border-transparent'
@@ -423,15 +374,6 @@ export const AdminPortal: React.FC = () => {
                 >
                   <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#0DC0E8]' : ''}`} />
                   {tab.label}
-                  {showPendingBadge && (
-                    <span
-                      title={`${pendingRegistrationCount} new player registration(s)`}
-                      aria-label={`${pendingRegistrationCount} pending player registrations`}
-                      className="players-reg-badge absolute -top-1 -right-1 z-10 min-w-[17px] h-[17px] px-1 rounded-full bg-yellow-400 text-slate-950 text-[10px] font-black leading-none flex items-center justify-center ring-2 ring-white dark:ring-[#060A14] shadow-sm tabular-nums-strict"
-                    >
-                      {pendingRegistrationCount > 99 ? '99+' : pendingRegistrationCount}
-                    </span>
-                  )}
                 </button>
               );
             })}
@@ -511,15 +453,7 @@ export const AdminPortal: React.FC = () => {
                 onRefresh={refresh}
               />
             )}
-            {activeTab === 'players' && !registrations && !registrationsFailed && <p>Loading registrations...</p>}
-            {activeTab === 'players' && registrationsFailed && (
-              <button type="button" className="text-amber-400" onClick={() => void refreshRegistrations()}>
-                Registration refresh failed. Retry
-              </button>
-            )}
-            {activeTab === 'players' && registrations && (
-              <AdminPlayersTab snapshot={snapshot} onRefresh={refresh} />
-            )}
+            {activeTab === 'players' && <AdminPlayersTab snapshot={snapshot} onRefresh={refresh} />}
             {activeTab === 'bidders' && <AdminBiddersTab snapshot={snapshot} onRefresh={refresh} />}
             {activeTab === 'settings' && <AdminRulesResultsTab snapshot={snapshot} onRefresh={refresh} />}
             {activeTab === 'event' && <AdminEventProfileTab snapshot={snapshot} onRefresh={refresh} />}
@@ -539,41 +473,6 @@ export const AdminPortal: React.FC = () => {
         </React.Suspense>
       )}
 
-      {snapshot.stage.rouletteOpen && snapshot.stage.rouletteSpinId && (() => {
-        const wheelTheme = createEventProfile(
-          snapshot.settings.eventProfile,
-          snapshot.settings.auctionName
-        ).rouletteTheme;
-        const isKpfs = wheelTheme === 'kpfs';
-        return (
-          <div
-            data-keep-dark="true"
-            className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[3px]"
-          >
-            <div
-              className={`mb-2 inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-extrabold uppercase tracking-[0.18em] ${
-                isKpfs
-                  ? 'border-[#0DC0E8]/45 bg-[#3851A1]/25 text-[#0DC0E8]'
-                  : 'border-amber-400/35 bg-amber-500/15 text-amber-300'
-              }`}
-            >
-              <Disc3 className="h-4 w-4 animate-spin" />
-              {isKpfs ? 'KPFS Roulette • KPFS Edition Live Cast' : 'KPFS Roulette • Black & Red Live Cast'}
-            </div>
-            <CenterCasinoRouletteStage
-              mode="spectator"
-              stage={snapshot.stage}
-              players={snapshot.players}
-              currency={snapshot.settings.currencyLabel}
-              soundEnabled={soundEnabled}
-              wheelTheme={wheelTheme}
-              canFinalizeOpen
-              finalizeDelayOffsetMs={900}
-              onAfterOpen={() => void refresh()}
-            />
-          </div>
-        );
-      })()}
     </div>
   );
 };

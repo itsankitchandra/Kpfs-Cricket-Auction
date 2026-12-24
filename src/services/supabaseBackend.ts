@@ -10,7 +10,6 @@ import {
   DeletedPlayerTrashItem,
   DeviceSessionRecord,
   EventProfile,
-  InvitedPlayerResult,
   InvitePreview,
   LobbyReadiness,
   MyBidStatus,
@@ -21,12 +20,10 @@ import {
   Profile,
   ProvisionedCaptainResult,
   PublicBroadcastSnapshot,
-  RegistrationDuplicateCheck,
   RouletteOperatorSnapshot,
   RouletteSlotItem,
   UserRole,
   UserSnapshot,
-  WelcomeAutoCycleResult,
 } from '../types/auction';
 import {
   DEFAULT_EVENT_PROFILE,
@@ -49,7 +46,6 @@ import {
   CreateBidderInput,
   LiveRealtimeHandlers,
   ProvisionCaptainsInput,
-  PublicPlayerRegistrationInput,
   RoulettePreviewSyncPayload,
   UpdateCaptainInput,
 } from './auctionBackend';
@@ -1307,6 +1303,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
       name: p.name,
       employee_id: p.employeeId?.trim().toUpperCase() || null,
       role: p.role,
+      category: p.category ?? 'Boys',
       tier: p.tier,
       country: p.country ?? 'India',
       base_price: p.basePrice,
@@ -1447,18 +1444,6 @@ class SupabaseBackend implements AuctionBackendAdapter {
     return json.captains;
   }
 
-  async invitePlayers(
-    players: { name: string; email: string; role?: string; tier?: string }[]
-  ): Promise<InvitedPlayerResult[]> {
-    const json = await this.callAdminApi<{ ok?: boolean; players?: InvitedPlayerResult[] }>(
-      '/api/invite-players',
-      { players }
-    );
-    if (!json.players) {
-      throw new Error('Failed to send Player invitations.');
-    }
-    return json.players;
-  }
 
   private transferApprovedPhotos(pairs: unknown): void {
     if (!Array.isArray(pairs)) return;
@@ -1942,19 +1927,6 @@ class SupabaseBackend implements AuctionBackendAdapter {
     return () => { void client.removeChannel(channel); };
   }
 
-  async advanceWelcomeAutoTheme(reason: 'enter' | 'interval'): Promise<WelcomeAutoCycleResult> {
-    const res = await fetch('/api/welcome-cycle', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      cache: 'no-store',
-      body: JSON.stringify({ reason }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data?.error || 'Failed advancing Welcome Auto theme.');
-    }
-    return data as WelcomeAutoCycleResult;
-  }
 
   async fetchPublicBroadcastSnapshot(): Promise<PublicBroadcastSnapshot> {
     const { data, error } = await this.requireClient().rpc('get_public_broadcast_snapshot');
@@ -2095,78 +2067,6 @@ class SupabaseBackend implements AuctionBackendAdapter {
         void client.removeChannel(ch);
       }
     };
-  }
-
-  async checkRegistrationEmployeeId(employeeId: string): Promise<RegistrationDuplicateCheck> {
-    const clean = employeeId.trim().replace(/\s+/g, ' ').toUpperCase();
-    if (!clean) return { exists: false };
-    try {
-      const res = await fetch(`/api/register-player?employeeId=${encodeURIComponent(clean)}`, {
-        method: 'GET',
-      });
-      if (!res.ok) return { exists: false };
-      return (await res.json()) as RegistrationDuplicateCheck;
-    } catch {
-      return { exists: false };
-    }
-  }
-
-  async registerPublicPlayer(input: PublicPlayerRegistrationInput): Promise<void> {
-    if (!input.photoUrl || !input.photoUrl.trim()) {
-      throw new Error('Profile photo is required to complete player registration.');
-    }
-
-    // Prefer dedicated serverless endpoint so 200+ concurrent/sequential public registrations
-    // never fail due to stale browser JWTs or PostgREST RPC overload resolution.
-    try {
-      const res = await fetch('/api/register-player', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      if (res.status !== 404 && res.status !== 405) {
-        const text = await res.text();
-        let json: { ok?: boolean; error?: string } | null = null;
-        try {
-          json = text ? (JSON.parse(text) as { ok?: boolean; error?: string }) : null;
-        } catch {
-          json = null;
-        }
-        if (res.ok && json?.ok !== false) return;
-        throw new Error(json?.error || text.trim() || `Registration failed (HTTP ${res.status}).`);
-      }
-    } catch (err) {
-      if (err instanceof Error && !/Failed to fetch|NetworkError|404|405/i.test(err.message)) {
-        throw err;
-      }
-    }
-
-    const client = this.requireClient();
-    const baseArgs = {
-      p_name: input.name,
-      p_role: input.role,
-      p_tier: input.tier,
-      p_country: input.country,
-      p_matches: input.matches,
-      p_runs: input.runs,
-      p_wickets: input.wickets,
-      p_strike_rate: input.strikeRate,
-      p_economy: input.economy,
-      p_photo_url: input.photoUrl ?? null,
-      p_email: input.email ?? null,
-      p_phone: input.phone ?? null,
-    };
-    const { error } = await client.rpc('submit_player_registration', {
-      ...baseArgs,
-      p_category: input.category ?? 'Boys',
-      p_employee_id: input.employeeId?.trim().toUpperCase() || null,
-    });
-    if (error && /p_category|p_employee_id|function/i.test(error.message)) {
-      const { error: retryErr } = await client.rpc('submit_player_registration', baseArgs);
-      if (retryErr) throw new Error(retryErr.message);
-      return;
-    }
-    if (error) throw new Error(error.message);
   }
 
   async resetStageAndBids(): Promise<void> {

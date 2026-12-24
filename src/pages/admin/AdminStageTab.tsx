@@ -10,19 +10,19 @@ import {
   Gavel,
   Pause,
   Play,
-  Radio,
   RotateCcw,
   Sparkles,
   Undo2,
   UserCheck,
 } from 'lucide-react';
-import { AdminSnapshot, LobbyReadiness } from '../../types/auction';
+import { AdminSnapshot, LobbyReadiness, PlayerRole } from '../../types/auction';
 import { auctionBackend } from '../../services/backend';
 import { useToast } from '../../context/ToastContext';
 import { PlayerAvatar } from '../../components/PlayerAvatar';
 import { CaptainLobbyStatusCard } from '../../components/CaptainLobbyStatusCard';
 import { AdminRewindPage } from '../../components/AdminRewindPage';
 import { HighestBidCenterPop } from '../../components/HighestBidCenterPop';
+import { CenterCasinoRouletteStage } from '../../components/CenterCasinoRouletteStage';
 import { ROLE_META, formatCurrency } from '../../utils/formatters';
 import {
   getIncrementForBid,
@@ -48,21 +48,21 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
   const { showToast } = useToast();
   const { settings, stage, players, profiles, bids } = snapshot;
 
-  const eligiblePoolCount = useMemo(
-    () => players.filter((p) => p.status === 'available' || p.status === 'unsold').length,
-    [players]
-  );
-
   const [busy, setBusy] = useState(false);
   const [rewindPageOpen, setRewindPageOpen] = useState(false);
+  const [pocketFilter, setPocketFilter] = useState<'all' | 'black' | 'red'>('all');
+  const [roleFilter, setRoleFilter] = useState<PlayerRole | 'ALL'>('ALL');
+  const [spinning, setSpinning] = useState(false);
 
   const prevStatusRef = useRef(stage.status);
   const prevBidRef = useRef(stage.currentBid);
   const prevPlayerAudioRef = useRef<string | null>(stage.activePlayerId);
 
   const displayedPlayers = useMemo(
-    () => players.filter((p) => rewindPageOpen ? p.status !== 'available' : p.id === stage.activePlayerId),
-    [players, stage.activePlayerId, rewindPageOpen]
+    () => players.filter((p) => rewindPageOpen
+      ? p.status !== 'available'
+      : p.id === stage.activePlayerId || p.id === stage.roulettePlayerId),
+    [players, stage.activePlayerId, stage.roulettePlayerId, rewindPageOpen]
   );
   const playerCards = useAdminPhotos('players', players, displayedPlayers);
   const activePlayer = playerCards.find((p) => p.id === stage.activePlayerId);
@@ -120,6 +120,26 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
     }
   };
 
+  const onlineSet = new Set(realtimeOnlineIds);
+  const onlineCaptains = readiness?.captains.filter((c) => c.isOnline || onlineSet.has(c.id)).length ?? 0;
+  const allCaptainsReady = Boolean(readiness?.totalCaptains) && onlineCaptains === readiness?.totalCaptains;
+  const showWheel = !activePlayer || Boolean(stage.rouletteOpen);
+
+  const handleSpin = async (slotIds?: string[]) => {
+    if (spinning) return undefined;
+    setSpinning(true);
+    try {
+      const result = await auctionBackend.spinCasinoRoulette(pocketFilter, roleFilter, true, slotIds);
+      void onRefresh();
+      return result;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to spin roulette.', 'warning');
+      return undefined;
+    } finally {
+      setSpinning(false);
+    }
+  };
+
   const nextIncrement = getIncrementForBid(stage.currentBid, settings.slabs);
 
   if (rewindPageOpen) {
@@ -145,44 +165,28 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
       <div className="flex-1 grid gap-5 lg:grid-cols-12 items-stretch min-h-0">
         {/* LEFT: Stage Command Center */}
       <div className="lg:col-span-8 flex flex-col gap-4 min-h-0">
-        {/* Stage Roulette Cue Bar (All player selection happens strictly via Roulette Spin) */}
-        <div className="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-extrabold uppercase tracking-wider text-white">
-              Roulette Auction Flow • {eligiblePoolCount} Player(s) Remaining
-            </div>
-            <div className="text-[11px] text-slate-400">
-              Click Spin to cue Roulette Handler&apos;s Wheel on stage.
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={busy || eligiblePoolCount === 0}
-            onClick={() =>
-              void runAction(
-                () => auctionBackend.cueRouletteSpin(),
-                'Spin prompt sent to Roulette Handler!'
-              )
-            }
-            data-keep-dark="true"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/60 bg-gradient-to-r from-red-600 via-zinc-900 to-red-600 px-6 py-2.5 text-xs font-extrabold uppercase tracking-wider text-white shadow-md hover:brightness-110 disabled:opacity-45"
-          >
-            <Dices className="h-4 w-4 text-amber-300" />
-            Spin
-          </button>
-        </div>
-
-        {/* Active Spotlight Stage */}
-        {!activePlayer ? (
-          <div className="glass-card flex-1 min-h-[260px] flex flex-col items-center justify-center rounded-3xl p-8 sm:p-12 text-center">
-            <Radio className="mx-auto h-11 w-11 text-[#0DC0E8] mb-3 animate-pulse" />
-            <h3 className="font-geo text-2xl font-extrabold text-white">
-              Waiting for Roulette Handler&apos;s Spin
-            </h3>
-            <p className="mt-1.5 text-sm text-slate-400 max-w-md mx-auto">
-              Once all Captains are online, Roulette Handler spins the Roulette wheel and the selected player opens live for bidding.
-            </p>
+        {/* Roulette wheel between lots, active player while bidding */}
+        {showWheel ? (
+          <div className="glass-card relative flex-1 flex flex-col items-center justify-center overflow-hidden rounded-3xl p-4">
+            <CenterCasinoRouletteStage
+              mode="operator"
+              stage={stage}
+              players={playerCards}
+              currency={settings.currencyLabel}
+              soundEnabled={soundEnabled}
+              wheelTheme="classic"
+              canFinalizeOpen
+              onAfterOpen={() => void onRefresh()}
+              readiness={readiness}
+              allCaptainsReady={allCaptainsReady}
+              enrichedActiveCount={onlineCaptains}
+              pocketFilter={pocketFilter}
+              onPocketFilterChange={setPocketFilter}
+              roleFilter={roleFilter === 'ALL' ? 'All' : roleFilter}
+              onRoleFilterChange={(value) => setRoleFilter(value === 'All' ? 'ALL' : value)}
+              onSpin={handleSpin}
+              spinningRequest={spinning}
+            />
           </div>
         ) : (
           <motion.div

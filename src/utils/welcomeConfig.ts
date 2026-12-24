@@ -105,12 +105,6 @@ export function createEventProfile(
   const cleanSub = String(raw?.subtitle ?? DEFAULT_EVENT_PROFILE.subtitle).trim();
   const cleanOrg = String(raw?.managedBy ?? DEFAULT_EVENT_PROFILE.managedBy).trim();
   const cleanLogo = raw?.logoUrl ? String(raw.logoUrl).trim() : '';
-  const styleCandidate = raw?.welcomeStyle;
-  const welcomeStyle: WelcomeAnimationStyle =
-    styleCandidate === 'auto' ||
-    (styleCandidate && (WELCOME_THEME_IDS as readonly string[]).includes(styleCandidate))
-      ? (styleCandidate as WelcomeAnimationStyle)
-      : DEFAULT_WELCOME_STYLE;
   const rawIdx = Number(raw?.welcomeAutoIndex ?? 0);
   const welcomeAutoIndex = Number.isFinite(rawIdx)
     ? ((Math.trunc(rawIdx) % WELCOME_THEME_IDS.length) + WELCOME_THEME_IDS.length) %
@@ -141,12 +135,13 @@ export function createEventProfile(
       ? { teamLogos: cleanTeamLogos }
       : {}),
     registrationsOpen: raw?.registrationsOpen === false ? false : true,
-    welcomeStyle,
+    // One look only: Stadium Glow and the Classic Casino wheel, whatever was saved before.
+    welcomeStyle: DEFAULT_WELCOME_STYLE,
     welcomeAutoIndex,
     welcomeAutoUpdatedAt: raw?.welcomeAutoUpdatedAt ?? null,
     welcomeAutoIntervalMinutes: clampWelcomeIntervalMinutes(raw?.welcomeAutoIntervalMinutes),
     welcomeIntensity,
     welcomeSpeed: clampWelcomeSpeed(raw?.welcomeSpeed),
-    rouletteTheme: normalizeRouletteTheme(raw?.rouletteTheme),
+    rouletteTheme: 'classic',
   };
 }

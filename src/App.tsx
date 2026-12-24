@@ -6,22 +6,19 @@ import { ThemeProvider } from './context/ThemeContext';
 import { CaptainProfileSetupScreen } from './components/CaptainProfileSetupScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginPage } from './pages/LoginPage';
-import { PlayerRegisterPage } from './pages/PlayerRegisterPage';
 
 const portalLoaders = {
   admin: () => import('./pages/AdminPortal').then(m => ({ default: m.AdminPortal })),
   captain: () => import('./pages/BidderPortal').then(m => ({ default: m.BidderPortal })),
-  roulette: () => import('./pages/RouletteOperatorPortal').then(m => ({ default: m.RouletteOperatorPortal })),
 };
 const AdminPortal = React.lazy(portalLoaders.admin);
 const BidderPortal = React.lazy(portalLoaders.captain);
-const RouletteOperatorPortal = React.lazy(portalLoaders.roulette);
 const ProjectorPage = React.lazy(() => import('./pages/ProjectorPage').then(m => ({ default: m.ProjectorPage })));
 
 const ROLE_ALLOWED_ROUTES: Record<'admin' | 'roulette' | 'user', Set<string>> = {
-  admin: new Set(['admin', 'projector', 'player-registration']),
-  roulette: new Set(['roulette', 'projector', 'player-registration']),
-  user: new Set(['captain', 'player-registration']),
+  admin: new Set(['admin', 'projector']),
+  roulette: new Set(['projector']),
+  user: new Set(['captain']),
 };
 
 const ROLE_CANONICAL_PATH: Record<'admin' | 'roulette' | 'user', string> = {
@@ -41,7 +38,6 @@ const KNOWN_AUTH_LOGIN_PATHS = new Set(['admin', 'captain', 'roulette']);
 function normalizeRouteToken(raw: string): string | null {
   const token = raw.trim().toLowerCase();
   if (!token || token === 'index.html' || token === 'login') return null;
-  if (token === 'register' || token === 'player-registration') return 'player-registration';
   if (token === 'bidder' || token === 'captain') return 'captain';
   return token;
 }
@@ -112,7 +108,7 @@ const AppRouter: React.FC = () => {
   useEffect(() => {
     // Download portal code while Supabase checks the session or the user is still typing a password.
     const portal =
-      requestedRoute === 'admin' || requestedRoute === 'captain' || requestedRoute === 'roulette'
+      requestedRoute === 'admin' || requestedRoute === 'captain'
         ? requestedRoute
         : null;
     if (portal) {
@@ -129,8 +125,8 @@ const AppRouter: React.FC = () => {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    // Normalize canonical public URLs (preserving query params like ?name, ?email, ?theme; dropping legacy ?view=)
-    if (requestedRoute === 'player-registration' || requestedRoute === 'projector') {
+    // Normalize canonical public URLs (preserving query params like ?theme; dropping legacy ?view=)
+    if (requestedRoute === 'projector') {
       const targetPath = `/${requestedRoute}`;
       const params = new URLSearchParams(window.location.search);
       if (window.location.pathname !== targetPath || params.has('view')) {
@@ -159,7 +155,7 @@ const AppRouter: React.FC = () => {
     const allowed = ROLE_ALLOWED_ROUTES[profile.role];
     if (
       requestedRoute === null ||
-      (allowed?.has(requestedRoute) && requestedRoute !== 'projector' && requestedRoute !== 'player-registration')
+      (allowed?.has(requestedRoute) && requestedRoute !== 'projector')
     ) {
       const params = new URLSearchParams(window.location.search);
       params.delete('invite');
@@ -173,12 +169,9 @@ const AppRouter: React.FC = () => {
     }
   }, [requestedRoute, loading, profile?.id, profile?.role]);
 
-  // Public Shareable Views (Projector Big-Screen & Player Registration — no login required)
+  // Public Shareable View (Projector Big-Screen — no login required)
   if (requestedRoute === 'projector') {
     return <ProjectorPage />;
-  }
-  if (requestedRoute === 'player-registration') {
-    return <PlayerRegisterPage />;
   }
 
   if (loading) {
@@ -232,7 +225,14 @@ const AppRouter: React.FC = () => {
     return <AdminPortal />;
   }
   if (profile.role === 'roulette') {
-    return <RouletteOperatorPortal />;
+    return (
+      <AccessDeniedScreen
+        title="Roulette moved to Admin"
+        reason="The wheel is now spun from the Admin screen. This account is no longer needed."
+        showHomeButton={false}
+        onGoHome={returnToAuthorizedHome}
+      />
+    );
   }
 
   if (profile.role === 'user' && profile.profileCompleted === false) {

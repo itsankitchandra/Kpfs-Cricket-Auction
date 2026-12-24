@@ -4,15 +4,12 @@ import {
   Copy,
   Crop,
   MonitorPlay,
-  Palette,
   QrCode,
   Radio,
   RotateCcw,
   Save,
-  Sparkles,
   Trophy,
   Upload,
-  UserPlus,
 } from 'lucide-react';
 import { AdminSnapshot, EventProfile } from '../../types/auction';
 import { auctionBackend } from '../../services/backend';
@@ -25,19 +22,10 @@ import {
 import { KpfsLogo } from '../../components/KpfsLogo';
 import { ImageCropModal } from '../../components/ImageCropModal';
 import { QrCodeBox } from '../../components/QrCodeBox';
-import {
-  ProjectorThemePanel,
-  RouletteThemePanel,
-  WELCOME_STYLES,
-  WelcomeThemePanel,
-} from './AdminThemePanels';
-
 interface AdminEventProfileTabProps {
   snapshot: AdminSnapshot;
   onRefresh: () => Promise<void>;
 }
-
-type StudioSection = 'identity' | 'welcome' | 'themes';
 
 export const AdminEventProfileTab: React.FC<AdminEventProfileTabProps> = ({
   snapshot,
@@ -48,7 +36,6 @@ export const AdminEventProfileTab: React.FC<AdminEventProfileTabProps> = ({
 
   const currentResolved = createEventProfile(settings.eventProfile, settings.auctionName);
 
-  const [section, setSection] = useState<StudioSection>('identity');
   const [eventName, setEventName] = useState(currentResolved.eventName);
   const [subtitle, setSubtitle] = useState(currentResolved.subtitle);
   const [managedBy, setManagedBy] = useState(currentResolved.managedBy);
@@ -172,25 +159,8 @@ export const AdminEventProfileTab: React.FC<AdminEventProfileTabProps> = ({
   const previewName = eventName.trim() || DEFAULT_EVENT_PROFILE.eventName;
   const previewSub = subtitle.trim() || DEFAULT_EVENT_PROFILE.subtitle;
   const previewOrg = managedBy.trim() || DEFAULT_EVENT_PROFILE.managedBy;
-  const liveDraftProfile: EventProfile = {
-    ...currentResolved,
-    eventName: previewName,
-    subtitle: previewSub,
-    managedBy: previewOrg,
-    logoUrl,
-  };
-
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const projectorUrl = `${origin}/projector`;
-  const registerUrl = `${origin}/player-registration`;
-  const activeWelcomeBadge =
-    currentResolved.welcomeStyle === 'auto'
-      ? `AUTO • ${currentResolved.welcomeAutoIntervalMinutes ?? 10}m`
-      : (
-          WELCOME_STYLES.find((s) => s.id === (currentResolved.welcomeStyle ?? 'stadium'))?.name ??
-          'Stadium'
-        ).split(' ')[0];
-
   return (
     <div className="w-full max-w-[1400px] mx-auto flex-1 flex flex-col gap-5 min-h-0">
       {/* Unified Event Profile & Themes Studio Header */}
@@ -201,63 +171,16 @@ export const AdminEventProfileTab: React.FC<AdminEventProfileTabProps> = ({
           </div>
           <div>
             <h2 className="font-geo text-lg sm:text-xl font-extrabold uppercase text-white">
-              Event Profile &amp; Stage Themes
+              Event Profile
             </h2>
             <p className="text-xs text-slate-400">
-              Manage league branding, portal links, Welcome Stage, Projector &amp; Roulette Wheel themes.
+              Manage league branding and the projector link.
             </p>
           </div>
-        </div>
-
-        {/* Clean Balanced 3-Way Studio Switcher */}
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-slate-950/75 p-1">
-          <button
-            type="button"
-            onClick={() => setSection('identity')}
-            className={`h-9 inline-flex items-center gap-1.5 rounded-lg px-3.5 text-xs font-bold transition ${
-              section === 'identity'
-                ? 'kpfs-gradient text-white shadow-sm'
-                : 'text-slate-300 hover:bg-white/5 hover:text-white'
-            }`}
-          >
-            <Award className="h-3.5 w-3.5" />
-            Identity &amp; Links
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('welcome')}
-            className={`h-9 inline-flex items-center gap-1.5 rounded-lg px-3.5 text-xs font-bold transition ${
-              section === 'welcome'
-                ? 'kpfs-gradient text-white shadow-sm'
-                : 'text-slate-300 hover:bg-white/5 hover:text-white'
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            Welcome Stage
-            <span className="hidden sm:inline rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase">
-              {activeWelcomeBadge}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('themes')}
-            className={`h-9 inline-flex items-center gap-1.5 rounded-lg px-3.5 text-xs font-bold transition ${
-              section === 'themes'
-                ? 'kpfs-gradient text-white shadow-sm'
-                : 'text-slate-300 hover:bg-white/5 hover:text-white'
-            }`}
-          >
-            <Palette className="h-3.5 w-3.5" />
-            Stage &amp; Roulette Themes
-            <span className="hidden sm:inline rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase">
-              {settings.auctionTheme} • {currentResolved.rouletteTheme === 'classic' ? 'Classic' : 'KPFS'}
-            </span>
-          </button>
         </div>
       </div>
 
       {/* SECTION 1: Identity, Logo & Shareable Portal Links (Balanced 7 : 5 Grid) */}
-      {section === 'identity' && (
         <div className="grid gap-5 lg:grid-cols-12 items-start">
           {/* Left Column (7 cols): Live Synced Preview + Identity Form */}
           <form
@@ -270,7 +193,7 @@ export const AdminEventProfileTab: React.FC<AdminEventProfileTabProps> = ({
                   League Details
                 </h3>
                 <p className="text-[11px] text-slate-400">
-                  Syncs across Admin, Captain, Roulette, Projector &amp; Invite Emails.
+                  Syncs across Admin, Captain, Projector &amp; Invite Emails.
                 </p>
               </div>
 
@@ -450,12 +373,6 @@ export const AdminEventProfileTab: React.FC<AdminEventProfileTabProps> = ({
                     icon: MonitorPlay,
                     color: 'text-amber-300',
                   },
-                  {
-                    label: 'Player Registration Portal',
-                    url: registerUrl,
-                    icon: UserPlus,
-                    color: 'text-[#0DC0E8]',
-                  },
                 ].map((item) => {
                   const Icon = item.icon;
                   return (
@@ -524,24 +441,6 @@ export const AdminEventProfileTab: React.FC<AdminEventProfileTabProps> = ({
             </div>
           </div>
         </div>
-      )}
-
-      {/* SECTION 2: Welcome Stage Animation Controls & Live Preview */}
-      {section === 'welcome' && (
-        <WelcomeThemePanel
-          snapshot={snapshot}
-          livePreviewEventProfile={liveDraftProfile}
-          onRefresh={onRefresh}
-        />
-      )}
-
-      {/* SECTION 3: Roulette Wheel Themes + 5 Auction / Projector Screen Themes */}
-      {section === 'themes' && (
-        <div className="space-y-5">
-          <RouletteThemePanel snapshot={snapshot} onRefresh={onRefresh} />
-          <ProjectorThemePanel snapshot={snapshot} onRefresh={onRefresh} />
-        </div>
-      )}
 
       <ImageCropModal
         open={cropModalOpen}

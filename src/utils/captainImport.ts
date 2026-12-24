@@ -1,7 +1,7 @@
 import Papa from 'papaparse';
 import { generatePassword as makePassword } from './password';
 import * as XLSX from 'xlsx';
-import { PlayerRole } from '../types/auction';
+import { PlayerCategory, PlayerRole } from '../types/auction';
 
 export interface ParsedCaptainGroup {
   captainName: string;
@@ -18,6 +18,7 @@ export interface ParsedInvitedPlayer {
   playerName: string;
   email: string;
   role: PlayerRole;
+  category: PlayerCategory;
   tier: string;
   errors: string[];
 }
@@ -127,14 +128,13 @@ function extractPlayerSheetRows(rowsMatrix: unknown[][]): ParsedInvitedPlayer[] 
   if (rowsMatrix.length === 0) return [];
 
   const firstRow = rowsMatrix[0].map((c) => String(c ?? '').trim().toLowerCase());
-  const looksLikeHeader =
-    firstRow.some((c) => c.includes('player') || c.includes('name')) &&
-    firstRow.some((c) => c.includes('email') || c.includes('mail'));
+  const looksLikeHeader = firstRow.some((c) => c.includes('player') || c.includes('name'));
 
   const dataRows = looksLikeHeader ? rowsMatrix.slice(1) : rowsMatrix;
 
   let colName = 0;
-  let colEmail = 1;
+  let colEmail = -1;
+  let colCategory = -1;
   let colRole = -1;
   let colTier = -1;
 
@@ -146,34 +146,26 @@ function extractPlayerSheetRows(rowsMatrix: unknown[][]): ParsedInvitedPlayer[] 
     const idxRole = firstRow.findIndex((c) => c.includes('role'));
     const idxTier = firstRow.findIndex((c) => c.includes('tier') || c.includes('set'));
     if (idxName !== -1) colName = idxName;
-    if (idxMail !== -1) colEmail = idxMail;
+    colEmail = idxMail;
+    colCategory = firstRow.findIndex((c) => c.includes('category') || c.includes('gender'));
     colRole = idxRole;
     colTier = idxTier;
   }
 
-  const seenEmail = new Set<string>();
   const players: ParsedInvitedPlayer[] = [];
 
   for (const row of dataRows) {
     const nameRaw = String(row[colName] ?? '').trim();
     const emailRaw = String(row[colEmail] ?? '').trim().toLowerCase();
-    if (!nameRaw && !emailRaw) continue;
-
-    if (emailRaw && seenEmail.has(emailRaw)) continue;
-    if (emailRaw) seenEmail.add(emailRaw);
-
-    const errors: string[] = [];
-    if (!nameRaw) errors.push('Missing Player Name');
-    if (!emailRaw || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
-      errors.push('Invalid Player Email');
-    }
+    if (!nameRaw) continue;
 
     players.push({
       playerName: nameRaw || emailRaw.split('@')[0],
       email: emailRaw,
+      category: /^(g|f|w)/i.test(String(row[colCategory] ?? '').trim()) ? 'Girls' : 'Boys',
       role: colRole !== -1 ? normalizeRole(row[colRole]) : 'Batter',
       tier: colTier !== -1 && String(row[colTier] ?? '').trim() ? String(row[colTier]).trim() : 'Set 1',
-      errors,
+      errors: [],
     });
   }
 
@@ -190,11 +182,13 @@ export async function parseRosterExcelFile(
     const buffer = await file.arrayBuffer();
     const workbook = XLSX.read(buffer, { type: 'array' });
 
+    // A workbook may hold only a players sheet; never read that one as captains.
     const captainSheetName =
-      workbook.SheetNames.find((n) => /captain/i.test(n)) || workbook.SheetNames[0];
+      workbook.SheetNames.find((n) => /captain/i.test(n)) ??
+      workbook.SheetNames.find((n) => !/player/i.test(n));
     const playerSheetName =
-      workbook.SheetNames.find((n) => /player/i.test(n) && n !== captainSheetName) ||
-      (workbook.SheetNames.length >= 2 ? workbook.SheetNames[1] : undefined);
+      workbook.SheetNames.find((n) => /player/i.test(n) && n !== captainSheetName) ??
+      workbook.SheetNames.find((n) => n !== captainSheetName);
 
     const captains = captainSheetName
       ? extractCaptainSheetRows(
@@ -244,17 +238,17 @@ export function downloadSampleRosterWorkbook(): void {
   ];
 
   const playerSheetRows = [
-    ['Player Name', 'Player Email'],
-    ['Virat Kohli', 'virat.player@kpfs.co.in'],
-    ['Jasprit Bumrah', 'jasprit.player@kpfs.co.in'],
-    ['Ravindra Jadeja', 'ravindra.player@kpfs.co.in'],
+    ['Player Name', 'Category', 'Role', 'Tier'],
+    ['Virat Kohli', 'Boys', 'Batter', 'Set 1'],
+    ['Jasprit Bumrah', 'Boys', 'Bowler', 'Set 1'],
+    ['Smriti Mandhana', 'Girls', 'Batter', 'Set 1'],
   ];
 
   const wb = XLSX.utils.book_new();
   const ws1 = XLSX.utils.aoa_to_sheet(captainSheetRows);
   const ws2 = XLSX.utils.aoa_to_sheet(playerSheetRows);
   ws1['!cols'] = [{ wch: 24 }, { wch: 32 }];
-  ws2['!cols'] = [{ wch: 24 }, { wch: 32 }];
+  ws2['!cols'] = [{ wch: 24 }, { wch: 12 }, { wch: 16 }, { wch: 10 }];
 
   XLSX.utils.book_append_sheet(wb, ws1, 'Captain Details');
   XLSX.utils.book_append_sheet(wb, ws2, 'Player Details');

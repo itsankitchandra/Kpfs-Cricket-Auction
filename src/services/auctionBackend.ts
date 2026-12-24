@@ -8,7 +8,6 @@ import {
   DeletedPlayerTrashItem,
   DeviceSessionRecord,
   EventProfile,
-  InvitedPlayerResult,
   InvitePreview,
   LobbyReadiness,
   Player,
@@ -17,12 +16,10 @@ import {
   Profile,
   ProvisionedCaptainResult,
   PublicBroadcastSnapshot,
-  RegistrationDuplicateCheck,
   RouletteOperatorSnapshot,
   RouletteSlotItem,
   UserRole,
   UserSnapshot,
-  WelcomeAutoCycleResult,
 } from '../types/auction';
 
 export interface RouletteFunSpinSync {
@@ -227,9 +224,6 @@ export interface AuctionBackendAdapter {
   reAuctionUnsold(playerIds?: string[]): Promise<void>;
   createBidderAccount(input: CreateBidderInput): Promise<void>;
   provisionCaptains(input: ProvisionCaptainsInput): Promise<ProvisionedCaptainResult[]>;
-  invitePlayers(
-    players: { name: string; email: string; role?: string; tier?: string }[]
-  ): Promise<InvitedPlayerResult[]>;
   approvePlayerRegistration(regId: string): Promise<string>;
   approveSelectedPlayerRegistrations(regIds: string[]): Promise<number>;
   approveAllPlayerRegistrations(): Promise<number>;
@@ -274,7 +268,6 @@ export interface AuctionBackendAdapter {
   fetchEventProfile(): Promise<EventProfile>;
   subscribeEventProfile(onUpdate: () => void, onConnection: (connected: boolean) => void): () => void;
   fetchPublicBroadcastSnapshot(): Promise<PublicBroadcastSnapshot>;
-  advanceWelcomeAutoTheme(reason: 'enter' | 'interval'): Promise<WelcomeAutoCycleResult>;
   /** The stage row alone, for a cheap check that nothing was missed. */
   fetchPublicStage(): Promise<AuctionPublicState>;
   subscribePublicBroadcast(handlers: LiveRealtimeHandlers): () => void;
@@ -282,8 +275,6 @@ export interface AuctionBackendAdapter {
   onPlayerPhotosLoaded(listener: () => void): () => void;
   /** Returns the same array when no loaded photo is missing from it. */
   withPlayerPhotos(players: Player[]): Player[];
-  checkRegistrationEmployeeId(employeeId: string): Promise<RegistrationDuplicateCheck>;
-  registerPublicPlayer(input: PublicPlayerRegistrationInput): Promise<void>;
 
   // User (Bidder) Anonymous APIs
   fetchUserSnapshot(userId: string): Promise<UserSnapshot>;

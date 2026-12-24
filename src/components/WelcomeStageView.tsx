@@ -2,17 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Trophy, User, Users } from 'lucide-react';
 import {
   EventProfile,
-  Player,
   StageStatus,
   WelcomeAnimationIntensity,
   WelcomeThemeStyleId,
 } from '../types/auction';
 import { useTheme } from '../context/ThemeContext';
 import { soundEngine } from '../utils/sound';
-
-const CricketPlaygroundView = React.lazy(() =>
-  import('./CricketPlaygroundView').then(m => ({ default: m.CricketPlaygroundView }))
-);
 
 export interface WelcomeStageCounts {
   total: number;
@@ -24,7 +19,6 @@ export interface WelcomeStageCounts {
 export interface WelcomeStageViewProps {
   eventProfile: EventProfile;
   welcomeStyle: WelcomeThemeStyleId;
-  players?: Player[];
   intensity?: WelcomeAnimationIntensity;
   speed?: number;
   soundEnabled?: boolean;
@@ -130,7 +124,6 @@ function playWelcomeChime(type: 'soft' | 'enter', enabled: boolean) {
 export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
   eventProfile,
   welcomeStyle,
-  players,
   intensity = 'balanced',
   speed = 1.0,
   soundEnabled = false,
@@ -145,29 +138,7 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  const isPlaygroundTheme = welcomeStyle === 'playground';
-  const effectiveCanvasStyle: WelcomeThemeStyleId = isPlaygroundTheme ? 'cricket' : welcomeStyle;
-  const [introPhase, setIntroPhase] = useState<'cricket_intro' | 'crossfading' | 'live_playground'>(
-    () => (welcomeStyle === 'playground' ? 'cricket_intro' : 'live_playground')
-  );
-
-  useEffect(() => {
-    if (!isPlaygroundTheme) {
-      setIntroPhase('live_playground');
-      return;
-    }
-    setIntroPhase('cricket_intro');
-    const holdMs = Math.round(2200 / Math.max(0.75, Math.min(1.4, speed * 0.4 + 0.6)));
-    const fadeDurationMs = 960;
-    const t1 = window.setTimeout(() => setIntroPhase('crossfading'), holdMs);
-    const t2 = window.setTimeout(() => setIntroPhase('live_playground'), holdMs + fadeDurationMs);
-    return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-    };
-  }, [isPlaygroundTheme, replayKey, speed]);
-
-  const canvasActive = !isPlaygroundTheme || introPhase !== 'live_playground';
+  const effectiveCanvasStyle: WelcomeThemeStyleId = welcomeStyle;
 
   const sectionRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -194,7 +165,6 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!canvasActive) return;
     const section = sectionRef.current;
     const canvas = canvasRef.current;
     if (!section || !canvas) return;
@@ -664,7 +634,7 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
       window.cancelAnimationFrame(animFrameId);
       ro?.disconnect();
     };
-  }, [effectiveCanvasStyle, canvasActive, intensity, speed, isDark, isPreview]);
+  }, [effectiveCanvasStyle, intensity, speed, isDark, isPreview]);
 
   useEffect(() => {
     if (effectiveCanvasStyle !== 'orbital' && heroTiltRef.current) {
@@ -983,51 +953,6 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
       </div>
     </>
   );
-
-  if (isPlaygroundTheme) {
-    return (
-      <div
-        style={{ containerType: 'inline-size' } as React.CSSProperties}
-        className={`relative w-full overflow-hidden flex flex-col ${
-          isPreview
-            ? 'h-[390px] min-h-[390px] rounded-2xl'
-            : 'flex-1 min-h-[calc(100vh-92px)] rounded-[28px]'
-        }`}
-      >
-        <div
-          className={`welcome-playground-underlay absolute inset-0 ${
-            introPhase === 'cricket_intro' ? 'is-staging' : 'is-live'
-          }`}
-        >
-          <React.Suspense fallback={null}>
-            <CricketPlaygroundView
-              players={players}
-              soundEnabled={soundEnabled}
-              speed={speed}
-              isPreview={isPreview}
-              isActive={introPhase !== 'cricket_intro'}
-              onEnterStage={onEnterStage}
-            />
-          </React.Suspense>
-        </div>
-
-        {introPhase !== 'live_playground' && (
-          <section
-            ref={sectionRef}
-            data-welcome-style="cricket"
-            onMouseMove={handleMouseMove}
-            onMouseLeave={handleMouseLeave}
-            style={{ '--speed-mult': String(speed) } as React.CSSProperties}
-            className={`welcome-stage-card welcome-arena-overlay absolute inset-0 w-full h-full overflow-hidden flex flex-col items-center justify-center z-40 ${
-              introPhase === 'crossfading' ? 'is-exiting' : ''
-            }`}
-          >
-            {renderArenaContent()}
-          </section>
-        )}
-      </div>
-    );
-  }
 
   return (
     <section

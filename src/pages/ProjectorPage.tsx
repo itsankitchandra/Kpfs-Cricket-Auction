@@ -19,12 +19,10 @@ import { auctionBackend } from '../services/backend';
 import {
   AuctionPublicState,
   AuctionThemeId,
-  DEFAULT_ROULETTE_THEME,
   PlayerRole,
   PlayerStatus,
   PublicBroadcastSnapshot,
   PublicTeamSummary,
-  RouletteThemeId,
 } from '../types/auction';
 import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
@@ -39,7 +37,6 @@ import { ROLE_META, formatCurrency } from '../utils/formatters';
 import { compareStage, isTeamUnchanged, nextPollAction } from '../utils/liveSync';
 import {
   calculatePurseReservation,
-  clampWelcomeIntervalMinutes,
   createEventProfile,
   resolveConcreteWelcomeStyle,
   syncDocumentTitle,
@@ -74,19 +71,10 @@ export const ProjectorPage: React.FC = () => {
 
   const searchParams = new URLSearchParams(window.location.search);
   const queryTheme = searchParams.get('theme') as AuctionThemeId | null;
-  const rawQueryRoulette = searchParams.get('rouletteTheme');
-  const queryRouletteTheme: RouletteThemeId | null =
-    rawQueryRoulette === 'classic' || rawQueryRoulette === 'kpfs'
-      ? rawQueryRoulette
-      : null;
 
   const refreshInFlightRef = useRef(false);
   const queuedRefreshRef = useRef(false);
   const bootedRef = useRef(false);
-  const tabRef = useRef<LiveTab>(tab);
-  tabRef.current = tab;
-  const prevTabRef = useRef<LiveTab>('welcome');
-  const serverOffsetMsRef = useRef(0);
 
   const stagePollInFlightRef = useRef(false);
   const refreshStartedAtRef = useRef(0);
@@ -190,23 +178,6 @@ export const ProjectorPage: React.FC = () => {
     const boot = async () => {
       try {
         const data = await auctionBackend.fetchPublicBroadcastSnapshot();
-        const ep = createEventProfile(data.settings.eventProfile, data.settings.auctionName);
-        if (ep.welcomeStyle === 'auto' && tabRef.current === 'welcome') {
-          try {
-            const cycle = await auctionBackend.advanceWelcomeAutoTheme('enter');
-            serverOffsetMsRef.current = cycle.serverNowMs - Date.now();
-            data.settings = {
-              ...data.settings,
-              eventProfile: {
-                ...ep,
-                welcomeAutoIndex: cycle.activeIndex,
-                welcomeAutoUpdatedAt: cycle.welcomeAutoUpdatedAt,
-              },
-            };
-          } catch {
-            // Keep initial DB snapshot fallback
-          }
-        }
         if (!cancelled) {
           bootedRef.current = true;
           stageRef.current = data.stage;
@@ -252,86 +223,6 @@ export const ProjectorPage: React.FC = () => {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [refresh, applyStage, pollStage]);
-
-  // Rotate to next sequential Welcome theme on server whenever user returns from another tab to WELCOME
-  useEffect(() => {
-    const prev = prevTabRef.current;
-    prevTabRef.current = tab;
-    if (!bootedRef.current || prev === tab || tab !== 'welcome' || !snapshot) return;
-    const ep = createEventProfile(snapshot.settings.eventProfile, snapshot.settings.auctionName);
-    if (ep.welcomeStyle !== 'auto') return;
-
-    void auctionBackend
-      .advanceWelcomeAutoTheme('enter')
-      .then((cycle) => {
-        serverOffsetMsRef.current = cycle.serverNowMs - Date.now();
-        setSnapshot((prevSnap) =>
-          prevSnap
-            ? {
-                ...prevSnap,
-                settings: {
-                  ...prevSnap.settings,
-                  eventProfile: {
-                    ...createEventProfile(prevSnap.settings.eventProfile, prevSnap.settings.auctionName),
-                    welcomeAutoIndex: cycle.activeIndex,
-                    welcomeAutoUpdatedAt: cycle.welcomeAutoUpdatedAt,
-                  },
-                },
-              }
-            : prevSnap
-        );
-        setWelcomeReplayKey((k) => k + 1);
-      })
-      .catch(() => {});
-  }, [tab]);
-
-  // Rotate to next sequential Welcome theme automatically if staying steadily on WELCOME beyond interval (default 10m)
-  useEffect(() => {
-    if (!bootedRef.current || tab !== 'welcome' || !snapshot) return undefined;
-    const ep = createEventProfile(snapshot.settings.eventProfile, snapshot.settings.auctionName);
-    if (ep.welcomeStyle !== 'auto') return undefined;
-
-    const intervalMs = clampWelcomeIntervalMinutes(ep.welcomeAutoIntervalMinutes) * 60_000;
-    const lastMs = ep.welcomeAutoUpdatedAt ? Date.parse(ep.welcomeAutoUpdatedAt) : 0;
-    const estNow = Date.now() + serverOffsetMsRef.current;
-    const elapsed = lastMs > 0 && Number.isFinite(lastMs) ? estNow - lastMs : 0;
-    const waitMs = Math.max(1500, intervalMs - elapsed);
-
-    const timer = window.setTimeout(() => {
-      void auctionBackend
-        .advanceWelcomeAutoTheme('interval')
-        .then((cycle) => {
-          serverOffsetMsRef.current = cycle.serverNowMs - Date.now();
-          setSnapshot((prevSnap) =>
-            prevSnap
-              ? {
-                  ...prevSnap,
-                  settings: {
-                    ...prevSnap.settings,
-                    eventProfile: {
-                      ...createEventProfile(prevSnap.settings.eventProfile, prevSnap.settings.auctionName),
-                      welcomeAutoIndex: cycle.activeIndex,
-                      welcomeAutoUpdatedAt: cycle.welcomeAutoUpdatedAt,
-                    },
-                  },
-                }
-              : prevSnap
-          );
-          if (cycle.advanced) {
-            setWelcomeReplayKey((k) => k + 1);
-          }
-        })
-        .catch(() => {});
-    }, waitMs);
-
-    return () => window.clearTimeout(timer);
-  }, [
-    tab,
-    snapshot?.settings.eventProfile?.welcomeStyle,
-    snapshot?.settings.eventProfile?.welcomeAutoIndex,
-    snapshot?.settings.eventProfile?.welcomeAutoUpdatedAt,
-    snapshot?.settings.eventProfile?.welcomeAutoIntervalMinutes,
-  ]);
 
   useEffect(() => {
     const status = snapshot?.stage.status;
@@ -392,7 +283,7 @@ export const ProjectorPage: React.FC = () => {
   const activeWelcomeStyle = resolveConcreteWelcomeStyle(resolvedEventProfile);
   const activeTheme = queryTheme ?? settings.auctionTheme;
   const activeRouletteTheme =
-    queryRouletteTheme ?? resolvedEventProfile.rouletteTheme ?? DEFAULT_ROULETTE_THEME;
+    resolvedEventProfile.rouletteTheme;
   const liveViewUrl = typeof window !== 'undefined' ? `${window.location.origin}/projector` : '';
 
   const NAV_TABS: Array<{ id: LiveTab; label: string }> = [
@@ -514,7 +405,6 @@ export const ProjectorPage: React.FC = () => {
           <WelcomeStageView
             eventProfile={resolvedEventProfile}
             welcomeStyle={activeWelcomeStyle}
-            players={players}
             intensity={resolvedEventProfile.welcomeIntensity ?? 'balanced'}
             speed={resolvedEventProfile.welcomeSpeed ?? 1.0}
             soundEnabled={soundEnabled}
