@@ -299,6 +299,11 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   const [showApprovalPage, setShowApprovalPage] = useState(false);
   const [regFilter, setRegFilter] = useState<'pending' | 'approved' | 'all'>('pending');
   const [regSearch, setRegSearch] = useState('');
+  const [regRenderLimit, setRegRenderLimit] = useState(100);
+
+  useEffect(() => {
+    setRegRenderLimit(100);
+  }, [regFilter, regSearch]);
   const [selectedRegIds, setSelectedRegIds] = useState<string[]>([]);
   const [regBulkDeleteConfirm, setRegBulkDeleteConfirm] = useState(false);
   const [regBulkBusy, setRegBulkBusy] = useState(false);
@@ -991,30 +996,55 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
               No {regFilter === 'all' ? '' : regFilter} player registrations yet. Copy the portal link above or send invites to collect registrations!
             </div>
           ) : (
-            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {visibleRegs.map((reg) => {
-                const empNorm = normalizeEmployeeId(reg.employeeId);
-                const hasDupId = Boolean(
-                  empNorm &&
-                    (poolEmpIds.has(empNorm) || (pendingEmpIdCounts.get(empNorm) ?? 0) > 1)
-                );
-                return (
-                  <RegistrationQueueCard
-                    key={reg.id}
-                    reg={reg}
-                    isSelected={selectedRegSet.has(reg.id)}
-                    hasDuplicateEmpId={hasDupId}
-                    approving={approvingId === reg.id}
-                    busy={approvingAll || regBulkBusy}
-                    auctionName={settings.auctionName}
-                    onToggleSelect={toggleSelectReg}
-                    onApprove={handleApproveSingleReg}
-                    onReject={handleRejectSingleReg}
-                    onDelete={handleDeleteSingleReg}
-                  />
-                );
-              })}
-            </div>
+            <>
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {visibleRegs.slice(0, regRenderLimit).map((reg) => {
+                  const empNorm = normalizeEmployeeId(reg.employeeId);
+                  const hasDupId = Boolean(
+                    empNorm &&
+                      (poolEmpIds.has(empNorm) || (pendingEmpIdCounts.get(empNorm) ?? 0) > 1)
+                  );
+                  return (
+                    <RegistrationQueueCard
+                      key={reg.id}
+                      reg={reg}
+                      isSelected={selectedRegSet.has(reg.id)}
+                      hasDuplicateEmpId={hasDupId}
+                      approving={approvingId === reg.id}
+                      busy={approvingAll || regBulkBusy}
+                      auctionName={settings.auctionName}
+                      onToggleSelect={toggleSelectReg}
+                      onApprove={handleApproveSingleReg}
+                      onReject={handleRejectSingleReg}
+                      onDelete={handleDeleteSingleReg}
+                    />
+                  );
+                })}
+              </div>
+              {visibleRegs.length > regRenderLimit && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-950/60 px-4 py-2.5 text-xs">
+                  <span className="font-semibold text-slate-400">
+                    Showing {Math.min(regRenderLimit, visibleRegs.length)} of {visibleRegs.length} registrations (Select All &amp; Enter All Pending handle all {visibleRegs.length})
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setRegRenderLimit((prev) => prev + 100)}
+                      className="rounded-lg border border-[#0DC0E8]/40 bg-[#0DC0E8]/15 px-3 py-1 font-extrabold uppercase text-[#0DC0E8] hover:bg-[#0DC0E8]/25"
+                    >
+                      Load +100 More
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRegRenderLimit(visibleRegs.length)}
+                      className="rounded-lg border border-white/15 bg-white/5 px-3 py-1 font-bold uppercase text-slate-200 hover:bg-white/10"
+                    >
+                      Show All ({visibleRegs.length})
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>

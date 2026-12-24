@@ -61,21 +61,24 @@ export const PlayerRegisterPage: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [showWelcome]);
 
+  useEffect(() => {
+    return () => {
+      if (rawPhotoSrc && rawPhotoSrc.startsWith('blob:')) {
+        URL.revokeObjectURL(rawPhotoSrc);
+      }
+    };
+  }, [rawPhotoSrc]);
+
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setRawPhotoSrc(reader.result);
-        setCropModalOpen(true);
-      }
-    };
-    reader.onerror = () => {
-      showToast('Failed to read image file.', 'error');
-    };
-    reader.readAsDataURL(file);
+    const objectUrl = URL.createObjectURL(file);
+    setRawPhotoSrc((prev) => {
+      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+      return objectUrl;
+    });
+    setCropModalOpen(true);
   };
 
   const handleCopyPortalLink = async () => {
@@ -124,8 +127,13 @@ export const PlayerRegisterPage: React.FC = () => {
       setEmployeeId('');
       setEmail('');
       setPhone('');
+      setRole('Batter');
+      setCategory('Boys');
       setPhotoUrl('');
-      setRawPhotoSrc(null);
+      setRawPhotoSrc((prev) => {
+        if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return null;
+      });
       setPhotoError(false);
       showToast('Registration submitted for Admin approval!', 'success');
     } catch (err) {
@@ -348,7 +356,7 @@ export const PlayerRegisterPage: React.FC = () => {
                           type="email"
                           required
                           value={email}
-                          onChange={(e) => setEmail(e.target.value)}
+                          onChange={(e) => setEmail(e.target.value.trimStart())}
                           placeholder="player@email.com"
                           className="w-full rounded-xl border border-white/15 bg-slate-900 pl-9 pr-3.5 py-2.5 text-sm text-white"
                         />

@@ -39,6 +39,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   const imgRef = useRef<HTMLImageElement | null>(null);
 
   const [imgLoaded, setImgLoaded] = useState(false);
+  const [imgError, setImgError] = useState(false);
   const [zoom, setZoom] = useState(1.1);
   const [rotation, setRotation] = useState(0); // 0, 90, 180, 270
   const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -55,22 +56,28 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   useEffect(() => {
     if (!open || !imageSrc) {
       setImgLoaded(false);
+      setImgError(false);
       return;
     }
     setImgLoaded(false);
+    setImgError(false);
     setZoom(1.1);
     setRotation(0);
     setOffset({ x: 0, y: 0 });
 
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (/^https?:/i.test(imageSrc)) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
       imgRef.current = img;
+      setImgError(false);
       setImgLoaded(true);
     };
     img.onerror = () => {
       imgRef.current = null;
       setImgLoaded(false);
+      setImgError(true);
     };
     img.src = imageSrc;
   }, [open, imageSrc]);
@@ -240,8 +247,19 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
               className={dragging ? 'cursor-grabbing' : 'cursor-grab'}
             />
             {!imgLoaded && (
-              <div className="absolute inset-0 flex items-center justify-center bg-slate-950/90 text-xs text-slate-400">
-                Loading image...
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/92 p-4 text-center text-xs text-slate-300">
+                {imgError ? (
+                  <>
+                    <span className="font-bold text-rose-300">
+                      Couldn&apos;t load this photo format.
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      Please select a standard JPG, PNG, or WebP photo.
+                    </span>
+                  </>
+                ) : (
+                  'Loading image...'
+                )}
               </div>
             )}
           </div>

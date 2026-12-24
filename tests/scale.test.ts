@@ -48,3 +48,13 @@ test('createEventProfile preserves fallback teamLogos map cleanly while ignoring
   });
   assert.deepEqual(profile.teamLogos, { 'cap-1': 'data:image/png;base64,AAA' });
 });
+
+test('chunkItems cleanly batches 250 player registration approvals into 100-item chunks', () => {
+  const regIds = Array.from({ length: 250 }, (_, i) => `reg-${i + 1}`);
+  const batches = chunkItems(regIds, 100);
+  assert.deepEqual(
+    batches.map((b) => b.length),
+    [100, 100, 50]
+  );
+  assert.deepEqual(batches.flat(), regIds);
+});

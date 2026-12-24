@@ -281,7 +281,7 @@ const PLAYER_LIGHT_COLS =
   'id, name, employee_id, role, category, tier, country, base_price, matches, runs, wickets, strike_rate, economy, status, sold_to_user_id, sold_price, sold_at, created_at';
 const REG_LIGHT_COLS =
   'id, name, employee_id, email, phone, role, category, tier, country, matches, runs, wickets, strike_rate, economy, status, source, invite_sent_at, approved_player_id, approved_at, created_at';
-const PHOTO_BATCH_SIZE = 8;
+const PHOTO_BATCH_SIZE = 25;
 
 class SupabaseBackend implements AuctionBackendAdapter {
   readonly mode = 'supabase' as const;
@@ -1084,13 +1084,28 @@ class SupabaseBackend implements AuctionBackendAdapter {
 
   private async runBatchApproval(regIds: string[] | null): Promise<number> {
     if (regIds !== null && regIds.length === 0) return 0;
-    const { data, error } = await this.requireClient().rpc('admin_approve_player_registrations_batch', {
-      p_reg_ids: regIds,
-    });
-    if (error) throw new Error(error.message);
-    const payload = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
-    this.transferApprovedPhotos(payload.pairs);
-    return Number(payload.count ?? 0);
+    const client = this.requireClient();
+    if (regIds === null) {
+      const { data, error } = await client.rpc('admin_approve_player_registrations_batch', {
+        p_reg_ids: null,
+      });
+      if (error) throw new Error(error.message);
+      const payload = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+      this.transferApprovedPhotos(payload.pairs);
+      return Number(payload.count ?? 0);
+    }
+
+    let totalApproved = 0;
+    for (const chunk of chunkItems(regIds, 100)) {
+      const { data, error } = await client.rpc('admin_approve_player_registrations_batch', {
+        p_reg_ids: chunk,
+      });
+      if (error) throw new Error(error.message);
+      const payload = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+      this.transferApprovedPhotos(payload.pairs);
+      totalApproved += Number(payload.count ?? 0);
+    }
+    return totalApproved;
   }
 
   async approvePlayerRegistration(regId: string): Promise<string> {
@@ -1547,6 +1562,32 @@ class SupabaseBackend implements AuctionBackendAdapter {
     if (!input.photoUrl || !input.photoUrl.trim()) {
       throw new Error('Profile photo is required to complete player registration.');
     }
+
+    // Prefer dedicated serverless endpoint so 200+ concurrent/sequential public registrations
+    // never fail due to stale browser JWTs or PostgREST RPC overload resolution.
+    try {
+      const res = await fetch('/api/register-player', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+      if (res.status !== 404 && res.status !== 405) {
+        const text = await res.text();
+        let json: { ok?: boolean; error?: string } | null = null;
+        try {
+          json = text ? (JSON.parse(text) as { ok?: boolean; error?: string }) : null;
+        } catch {
+          json = null;
+        }
+        if (res.ok && json?.ok !== false) return;
+        throw new Error(json?.error || text.trim() || `Registration failed (HTTP ${res.status}).`);
+      }
+    } catch (err) {
+      if (err instanceof Error && !/Failed to fetch|NetworkError|404|405/i.test(err.message)) {
+        throw err;
+      }
+    }
+
     const client = this.requireClient();
     const baseArgs = {
       p_name: input.name,
