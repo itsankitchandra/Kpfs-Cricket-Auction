@@ -67,6 +67,7 @@ export const BidderPortal: React.FC = () => {
   const limitPopupShownKeyRef = useRef<string>('');
   const lastAutoOpenedSpinIdRef = useRef<string | null>(null);
   const inFlightRef = useRef<boolean>(false);
+  const queuedRefreshRef = useRef<boolean>(false);
   const wheelPoolSigRef = useRef<string>('');
 
   const updateWheelPlayersIfChanged = useCallback((nextPool: Player[]) => {
@@ -78,19 +79,29 @@ export const BidderPortal: React.FC = () => {
   }, []);
 
   const refresh = useCallback(async () => {
-    if (!profile || inFlightRef.current) return;
+    if (!profile) return;
+    if (inFlightRef.current) {
+      queuedRefreshRef.current = true;
+      return;
+    }
     inFlightRef.current = true;
     try {
       const [data, ready, wheelPool] = await Promise.all([
         auctionBackend.fetchUserSnapshot(profile.id),
         auctionBackend.fetchLobbyReadiness().catch(() => null),
-        auctionBackend.fetchWheelPoolPlayers().catch(() => null),
+        needWheelPoolRef.current
+          ? auctionBackend.fetchWheelPoolPlayers().catch(() => null)
+          : Promise.resolve(null),
       ]);
       setSnapshot(data);
       if (ready) setReadiness(ready);
       if (wheelPool) updateWheelPlayersIfChanged(wheelPool);
     } finally {
       inFlightRef.current = false;
+      if (queuedRefreshRef.current) {
+        queuedRefreshRef.current = false;
+        void refresh();
+      }
     }
   }, [profile, updateWheelPlayersIfChanged]);
 
@@ -106,9 +117,15 @@ export const BidderPortal: React.FC = () => {
     void refresh();
     void auctionBackend.heartbeatPresence();
 
-    const unsub = auctionBackend.subscribeUser(profile.id, () => {
-      void refresh();
-    });
+    const unsub = auctionBackend.subscribeUser(
+      profile.id,
+      () => {
+        void refresh();
+      },
+      (nextStage) => {
+        setSnapshot((prev) => (prev ? { ...prev, stage: nextStage } : prev));
+      }
+    );
     const unsubPresence = auctionBackend.subscribeLobbyPresence(profile, (ids) => {
       setOnlineIds(ids);
     });
@@ -129,18 +146,33 @@ export const BidderPortal: React.FC = () => {
         .catch(() => {})
         .finally(() => {
           inFlightRef.current = false;
+          if (queuedRefreshRef.current) {
+            queuedRefreshRef.current = false;
+            void refresh();
+          }
         });
     }, 1000);
-    const hbInterval = window.setInterval(() => {
+    const syncPresenceNow = () => {
       void auctionBackend.heartbeatPresence();
       void auctionBackend.fetchLobbyReadiness().then(setReadiness).catch(() => {});
-    }, 15000);
+    };
+    const hbInterval = window.setInterval(syncPresenceNow, 12000);
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        syncPresenceNow();
+        void refresh();
+      }
+    };
+    window.addEventListener('focus', onVisibilityOrFocus);
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
 
     return () => {
       unsub();
       unsubPresence();
       window.clearInterval(liveInterval);
       window.clearInterval(hbInterval);
+      window.removeEventListener('focus', onVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
     };
   }, [profile, refresh, updateWheelPlayersIfChanged]);
 
@@ -171,6 +203,7 @@ export const BidderPortal: React.FC = () => {
         setDismissedWaitWheel(false);
         setVerdictReturnedToWheel(true);
       }, 3150);
+      // Stagger fallback verdict auto-return so Admin / Roulette Handler returns first cleanly without 10-way lock contention
       const dbTimer = playerId
         ? window.setTimeout(() => {
             void auctionBackend
@@ -179,7 +212,7 @@ export const BidderPortal: React.FC = () => {
                 if (returned) void refresh();
               })
               .catch(() => {});
-          }, 3100)
+          }, 4500)
         : null;
       return () => {
         window.clearTimeout(timer);
@@ -332,6 +365,7 @@ export const BidderPortal: React.FC = () => {
       const res = await auctionBackend.placeBid(profile.id, amount);
       if (!res.ok) {
         showToast(res.error ?? 'Bid rejected.', 'warning');
+        void refresh();
       } else {
         soundEngine.playBidTick(soundEnabled);
         showToast(`Bid placed: ${formatCurrency(amount, settings.currencyLabel)}`, 'success');

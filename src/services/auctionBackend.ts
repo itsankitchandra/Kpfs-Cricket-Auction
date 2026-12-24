@@ -1,6 +1,7 @@
 import {
   AdminSnapshot,
   AuctionAdminState,
+  AuctionPublicState,
   AuctionSettings,
   BidRecord,
   EventProfile,
@@ -216,13 +217,13 @@ export interface AuctionBackendAdapter {
   fetchEventProfile(): Promise<EventProfile>;
   fetchPublicBroadcastSnapshot(): Promise<PublicBroadcastSnapshot>;
   advanceWelcomeAutoTheme(reason: 'enter' | 'interval'): Promise<WelcomeAutoCycleResult>;
-  subscribePublicBroadcast(onUpdate: () => void): () => void;
+  subscribePublicBroadcast(onUpdate: () => void, onStageChange?: (stage: AuctionPublicState) => void): () => void;
   registerPublicPlayer(input: PublicPlayerRegistrationInput): Promise<void>;
 
   // User (Bidder) Anonymous APIs
   fetchUserSnapshot(userId: string): Promise<UserSnapshot>;
   fetchWheelPoolPlayers(): Promise<Player[]>;
-  subscribeUser(userId: string, onUpdate: () => void): () => void;
+  subscribeUser(userId: string, onUpdate: () => void, onStageChange?: (stage: AuctionPublicState) => void): () => void;
   placeBid(userId: string, amount: number): Promise<{ ok: boolean; error?: string }>;
 
   // Live Lobby Presence & Synced Casino Roulette

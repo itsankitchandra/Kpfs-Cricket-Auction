@@ -37,10 +37,14 @@ export const RouletteOperatorPortal: React.FC = () => {
   const [cueModalOpen, setCueModalOpen] = useState(false);
 
   const refreshInFlightRef = useRef(false);
+  const queuedRefreshRef = useRef(false);
   const lastCueAtRef = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
-    if (refreshInFlightRef.current) return;
+    if (refreshInFlightRef.current) {
+      queuedRefreshRef.current = true;
+      return;
+    }
     refreshInFlightRef.current = true;
     try {
       const data = await auctionBackend.fetchRouletteOperatorSnapshot();
@@ -49,25 +53,43 @@ export const RouletteOperatorPortal: React.FC = () => {
       // ignore transient poll error
     } finally {
       refreshInFlightRef.current = false;
+      if (queuedRefreshRef.current) {
+        queuedRefreshRef.current = false;
+        void refresh();
+      }
     }
   }, []);
 
   useEffect(() => {
     if (!profile || !profile.approved || profile.role !== 'roulette') return undefined;
     void refresh();
-    const unsubBroadcast = auctionBackend.subscribePublicBroadcast(() => {
-      void refresh();
-    });
+    const unsubBroadcast = auctionBackend.subscribePublicBroadcast(
+      () => {
+        void refresh();
+      },
+      (nextStage) => {
+        setSnapshot((prev) => (prev ? { ...prev, stage: nextStage } : prev));
+      }
+    );
     const unsubPresence = auctionBackend.subscribeLobbyPresence(profile, (ids) => {
       setOnlineIds(ids);
     });
     const interval = window.setInterval(() => {
       void refresh();
     }, 1000);
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void refresh();
+      }
+    };
+    window.addEventListener('focus', onVisibilityOrFocus);
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
     return () => {
       unsubBroadcast();
       unsubPresence();
       window.clearInterval(interval);
+      window.removeEventListener('focus', onVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
     };
   }, [profile, refresh]);
 
@@ -95,7 +117,7 @@ export const RouletteOperatorPortal: React.FC = () => {
       } catch {
         // Already returned by Admin or another client
       }
-    }, 3100);
+    }, 3350);
 
     return () => {
       window.clearTimeout(localTimer);

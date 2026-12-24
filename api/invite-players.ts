@@ -124,12 +124,20 @@ export default async function handler(req: any, res: any) {
     .maybeSingle();
   const eventName = String(settingsRow?.auction_name || '').trim() || 'KPFS PREMIERE LEAGUE 2027';
 
-  const { data: existingRegs } = await supabaseAdmin
-    .from('player_registrations')
-    .select('id, email, status');
+  const existingRegs: Array<{ id: string; email: string | null; status: string }> = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error: regFetchErr } = await supabaseAdmin
+      .from('player_registrations')
+      .select('id, email, status')
+      .range(from, from + 999);
+    if (regFetchErr) return res.status(500).json({ error: regFetchErr.message });
+    const batch = (data ?? []) as Array<{ id: string; email: string | null; status: string }>;
+    existingRegs.push(...batch);
+    if (batch.length < 1000) break;
+  }
 
   const regByEmailLower = new Map<string, { id: string; status: string }>();
-  for (const r of existingRegs ?? []) {
+  for (const r of existingRegs) {
     if (r.email) {
       regByEmailLower.set(String(r.email).trim().toLowerCase(), { id: r.id, status: r.status });
     }

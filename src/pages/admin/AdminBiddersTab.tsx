@@ -34,6 +34,7 @@ import { PlayerAvatar } from '../../components/PlayerAvatar';
 import { CaptainInviteModal } from '../../components/CaptainInviteModal';
 import { formatCurrency } from '../../utils/formatters';
 import { calculateBidderMaxBid } from '../../utils/auctionLogic';
+import { pickDistinctCaptainColor } from '../../utils/batching';
 import {
   ParsedCaptainGroup,
   ParsedInvitedPlayer,
@@ -106,7 +107,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
   const [newUsername, setNewUsername] = useState('');
   const [newPassword, setNewPassword] = useState(() => `Kpfs@${Math.floor(1000 + Math.random() * 9000)}`);
   const [newTeam, setNewTeam] = useState('');
-  const [newColor, setNewColor] = useState('#0DC0E8');
+  const [newColor, setNewColor] = useState(() => pickDistinctCaptainColor(bidders.length));
   const [newPurse, setNewPurse] = useState(settings.categoryRules?.teamBudget ?? 300000);
 
   const handleCaptainExcelSelect = async (file: File) => {
@@ -302,6 +303,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
       setNewDisplay('');
       setNewUsername('');
       setNewTeam('');
+      setNewColor(pickDistinctCaptainColor(bidders.length + 1));
       setNewPassword(`Kpfs@${Math.floor(1000 + Math.random() * 9000)}`);
       setInviteModalCaptains(created);
       const first = created[0];
@@ -395,7 +397,11 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
 
           <button
             type="button"
-            onClick={() => setAddModalOpen(true)}
+            onClick={() => {
+              setNewColor(pickDistinctCaptainColor(bidders.length));
+              setNewPurse(settings.categoryRules?.teamBudget ?? 300000);
+              setAddModalOpen(true);
+            }}
             className="inline-flex items-center gap-1.5 rounded-xl kpfs-gradient px-4 py-2 text-xs font-extrabold uppercase text-white shadow-glowKpfs hover:brightness-110"
           >
             <Plus className="h-4 w-4" />

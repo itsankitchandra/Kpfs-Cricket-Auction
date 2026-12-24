@@ -28,11 +28,49 @@ const TEAM_COLORS = [
   '#EC4899',
   '#0DC0E8',
   '#F97316',
+  '#14B8A6',
+  '#6366F1',
+  '#84CC16',
+  '#E11D48',
+  '#06B6D4',
+  '#D97706',
+  '#8B5CF6',
+  '#22C55E',
 ];
 
-function makeTeamCode(name: string): string {
+function makeUniqueTeamCode(name: string, usedCodes: Set<string>): string {
   const cleaned = name.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-  return cleaned.slice(0, 4) || 'CAPT';
+  const base = cleaned.slice(0, 4) || 'CAPT';
+  if (!usedCodes.has(base)) {
+    usedCodes.add(base);
+    return base;
+  }
+  const stem = base.slice(0, 3);
+  for (let i = 1; i <= 99; i += 1) {
+    const candidate = `${stem}${i}`.slice(0, 5);
+    if (!usedCodes.has(candidate)) {
+      usedCodes.add(candidate);
+      return candidate;
+    }
+  }
+  const fallback = `${base.slice(0, 2)}${crypto.randomInt(10, 99)}`;
+  usedCodes.add(fallback);
+  return fallback;
+}
+
+async function fetchAllPaged<T = Record<string, any>>(
+  buildPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+): Promise<T[]> {
+  const pageSize = 1000;
+  const rows: T[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await buildPage(from, from + pageSize - 1);
+    if (error) throw new Error(error.message);
+    const batch = data ?? [];
+    rows.push(...batch);
+    if (batch.length < pageSize) break;
+  }
+  return rows;
 }
 
 function escapeHtml(raw: string): string {
@@ -147,20 +185,32 @@ export default async function handler(req: any, res: any) {
   const defaultTeamBudget =
     Number.isFinite(ruleBudgetRaw) && ruleBudgetRaw >= 0 ? ruleBudgetRaw : 300000;
 
-  // Load existing players once for duplicate checking
-  const { data: existingPlayers } = await supabaseAdmin.from('players').select('id, name, status');
+  // Load existing players (paginated for unlimited players) & existing profiles/auth users
+  const [existingPlayers, existingProfiles] = await Promise.all([
+    fetchAllPaged<{ id: string; name: string; status: string }>((from, to) =>
+      supabaseAdmin.from('players').select('id, name, status').range(from, to)
+    ),
+    fetchAllPaged<{
+      id: string;
+      email: string;
+      username: string | null;
+      team_code: string | null;
+      invite_token: string | null;
+      role: string;
+      total_purse?: number | null;
+      remaining_purse?: number | null;
+    }>((from, to) =>
+      supabaseAdmin
+        .from('profiles')
+        .select('id, email, username, team_code, invite_token, role, total_purse, remaining_purse')
+        .range(from, to)
+    ),
+  ]);
+
   const playerByNameLower = new Map<string, { id: string; name: string; status: string }>();
-  for (const p of existingPlayers ?? []) {
+  for (const p of existingPlayers) {
     playerByNameLower.set(String(p.name).trim().toLowerCase(), p);
   }
-
-  // Load existing profiles & auth.users so we prevent orphan auth collisions and username duplicates
-  const [{ data: existingProfiles }, { data: authListData }] = await Promise.all([
-    supabaseAdmin
-      .from('profiles')
-      .select('id, email, username, invite_token, role, total_purse, remaining_purse'),
-    supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
-  ]);
 
   const profileByEmailLower = new Map<
     string,
@@ -168,6 +218,7 @@ export default async function handler(req: any, res: any) {
       id: string;
       email: string;
       username: string | null;
+      team_code: string | null;
       invite_token: string | null;
       role: string;
       total_purse?: number | null;
@@ -175,18 +226,30 @@ export default async function handler(req: any, res: any) {
     }
   >();
   const usedUsernameByOtherId = new Map<string, string>();
-  for (const prof of existingProfiles ?? []) {
+  const usedTeamCodes = new Set<string>();
+  for (const prof of existingProfiles) {
     profileByEmailLower.set(String(prof.email).trim().toLowerCase(), prof);
     if (prof.username) {
       usedUsernameByOtherId.set(String(prof.username).trim().toLowerCase(), prof.id);
     }
+    if (prof.team_code) {
+      usedTeamCodes.add(String(prof.team_code).trim().toUpperCase());
+    }
   }
 
   const authIdByEmailLower = new Map<string, string>();
-  for (const au of authListData?.users ?? []) {
-    if (au.email) {
-      authIdByEmailLower.set(au.email.trim().toLowerCase(), au.id);
+  for (let page = 1; ; page += 1) {
+    const { data: authListData } = await supabaseAdmin.auth.admin.listUsers({
+      page,
+      perPage: 1000,
+    });
+    const users = authListData?.users ?? [];
+    for (const au of users) {
+      if (au.email) {
+        authIdByEmailLower.set(au.email.trim().toLowerCase(), au.id);
+      }
     }
+    if (users.length < 1000) break;
   }
 
   const provisioned: Array<{
@@ -241,10 +304,11 @@ export default async function handler(req: any, res: any) {
     const parsedPurse = Number(item.startingPurse);
     const startingPurse =
       Number.isFinite(parsedPurse) && parsedPurse > 0 ? Math.round(parsedPurse) : defaultTeamBudget;
-    const teamColor = item.teamColor || TEAM_COLORS[i % TEAM_COLORS.length];
-    const teamCode = makeTeamCode(teamName);
-
     const existingProf = profileByEmailLower.get(email);
+    const teamColor = item.teamColor || TEAM_COLORS[i % TEAM_COLORS.length];
+    const teamCode = existingProf?.team_code
+      ? String(existingProf.team_code).trim().toUpperCase()
+      : makeUniqueTeamCode(teamName, usedTeamCodes);
     const existingAuthId = existingProf?.id || authIdByEmailLower.get(email);
 
     let captainId: string;

@@ -63,6 +63,11 @@ export const ProjectorPage: React.FC = () => {
   const [playerStatusFilter, setPlayerStatusFilter] = useState<'all' | PlayerStatus>('all');
   const [playerRoleFilter, setPlayerRoleFilter] = useState<'all' | PlayerRole>('all');
   const [playerSearch, setPlayerSearch] = useState('');
+  const [playersRenderLimit, setPlayersRenderLimit] = useState(120);
+
+  useEffect(() => {
+    setPlayersRenderLimit(120);
+  }, [playerStatusFilter, playerRoleFilter, playerSearch, playersLayout]);
 
   const searchParams = new URLSearchParams(window.location.search);
   const queryTheme = searchParams.get('theme') as AuctionThemeId | null;
@@ -73,6 +78,7 @@ export const ProjectorPage: React.FC = () => {
       : null;
 
   const refreshInFlightRef = useRef(false);
+  const queuedRefreshRef = useRef(false);
   const bootedRef = useRef(false);
   const tabRef = useRef<LiveTab>(tab);
   tabRef.current = tab;
@@ -80,7 +86,10 @@ export const ProjectorPage: React.FC = () => {
   const serverOffsetMsRef = useRef(0);
 
   const refresh = useCallback(async () => {
-    if (refreshInFlightRef.current) return;
+    if (refreshInFlightRef.current) {
+      queuedRefreshRef.current = true;
+      return;
+    }
     refreshInFlightRef.current = true;
     try {
       const data = await auctionBackend.fetchPublicBroadcastSnapshot();
@@ -89,6 +98,10 @@ export const ProjectorPage: React.FC = () => {
       // ignore
     } finally {
       refreshInFlightRef.current = false;
+      if (queuedRefreshRef.current) {
+        queuedRefreshRef.current = false;
+        void refresh();
+      }
     }
   }, []);
 
@@ -125,9 +138,14 @@ export const ProjectorPage: React.FC = () => {
         // Retry via poll loop
       }
       if (!cancelled) {
-        unsub = auctionBackend.subscribePublicBroadcast(() => {
-          void refresh();
-        });
+        unsub = auctionBackend.subscribePublicBroadcast(
+          () => {
+            void refresh();
+          },
+          (nextStage) => {
+            setSnapshot((prev) => (prev ? { ...prev, stage: nextStage } : prev));
+          }
+        );
         timer = window.setInterval(() => {
           void refresh();
         }, 1000);
@@ -504,7 +522,7 @@ export const ProjectorPage: React.FC = () => {
                 No teams registered yet.
               </div>
             ) : teamsLayout === 'grid' ? (
-              <div className="grid gap-4 md:grid-cols-2">
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {teams.map((team) => {
                   const teamPlayers = players.filter(
                     (p) => p.status === 'sold' && p.soldToUserId === team.id
@@ -712,7 +730,7 @@ export const ProjectorPage: React.FC = () => {
               </div>
             ) : playersLayout === 'grid' ? (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {filteredPlayers.map((p, idx) => {
+                {filteredPlayers.slice(0, playersRenderLimit).map((p, idx) => {
                   const winningTeam = p.soldToUserId ? teamsMap.get(p.soldToUserId) : undefined;
                   const topAccentColor =
                     p.status === 'sold'
@@ -826,7 +844,7 @@ export const ProjectorPage: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/[0.06]">
-                      {filteredPlayers.map((p, idx) => {
+                      {filteredPlayers.slice(0, playersRenderLimit).map((p, idx) => {
                         const winningTeam = p.soldToUserId ? teamsMap.get(p.soldToUserId) : undefined;
                         return (
                           <tr key={p.id} className="hover:bg-white/[0.03]">
@@ -885,6 +903,27 @@ export const ProjectorPage: React.FC = () => {
                     </tbody>
                   </table>
                 </div>
+              </div>
+            )}
+            {filteredPlayers.length > playersRenderLimit && (
+              <div className="flex flex-wrap items-center justify-center gap-3 py-2">
+                <span className="text-xs font-semibold text-slate-400">
+                  Showing {Math.min(playersRenderLimit, filteredPlayers.length)} of {filteredPlayers.length} players
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPlayersRenderLimit((prev) => prev + 120)}
+                  className="rounded-xl border border-[#0DC0E8]/40 bg-[#0DC0E8]/15 px-4 py-1.5 text-xs font-extrabold uppercase text-[#0DC0E8] hover:bg-[#0DC0E8]/25"
+                >
+                  Load +120 More
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlayersRenderLimit(filteredPlayers.length)}
+                  className="rounded-xl border border-white/15 bg-white/5 px-4 py-1.5 text-xs font-bold uppercase text-slate-200 hover:bg-white/10"
+                >
+                  Show All ({filteredPlayers.length})
+                </button>
               </div>
             )}
           </div>

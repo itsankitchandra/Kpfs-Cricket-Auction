@@ -476,6 +476,11 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | PlayerStatus>('all');
   const [roleFilter, setRoleFilter] = useState<'all' | PlayerRole>('all');
+  const [poolRenderLimit, setPoolRenderLimit] = useState(150);
+
+  useEffect(() => {
+    setPoolRenderLimit(150);
+  }, [search, statusFilter, roleFilter]);
 
   // Multi-select & Bulk Actions State
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -1341,7 +1346,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                   </td>
                 </tr>
               ) : (
-                filtered.map((p) => {
+                filtered.slice(0, poolRenderLimit).map((p) => {
                   const winner = p.soldToUserId ? profileMap.get(p.soldToUserId) : undefined;
                   return (
                     <PlayerPoolRow
@@ -1361,6 +1366,29 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
             </tbody>
           </table>
         </div>
+        {filtered.length > poolRenderLimit && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-slate-950/60 px-4 py-2.5 text-xs">
+            <span className="font-semibold text-slate-400">
+              Showing {Math.min(poolRenderLimit, filtered.length)} of {filtered.length} players (Select All &amp; Export work on all {filtered.length})
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPoolRenderLimit((prev) => prev + 150)}
+                className="rounded-lg border border-[#0DC0E8]/40 bg-[#0DC0E8]/15 px-3 py-1 font-extrabold uppercase text-[#0DC0E8] hover:bg-[#0DC0E8]/25"
+              >
+                Load +150 More
+              </button>
+              <button
+                type="button"
+                onClick={() => setPoolRenderLimit(filtered.length)}
+                className="rounded-lg border border-white/15 bg-white/5 px-3 py-1 font-bold uppercase text-slate-200 hover:bg-white/10"
+              >
+                Show All ({filtered.length})
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Bulk Edit Selected Players Modal */}

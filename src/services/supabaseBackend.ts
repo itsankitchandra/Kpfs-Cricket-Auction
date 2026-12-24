@@ -27,6 +27,7 @@ import {
   createEventProfile,
 } from '../utils/auctionLogic';
 import { createBudgetConfig, DEFAULT_BUDGET_CONFIG } from '../utils/calc';
+import { chunkItems } from '../utils/batching';
 import {
   AdminRealtimeHandlers,
   AuctionBackendAdapter,
@@ -607,23 +608,52 @@ class SupabaseBackend implements AuctionBackendAdapter {
     await client.auth.signOut();
   }
 
+  private async fetchAllPagedRows<T = Record<string, unknown>>(
+    buildPage: (
+      from: number,
+      to: number
+    ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+  ): Promise<T[]> {
+    const pageSize = 1000;
+    const allRows: T[] = [];
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await buildPage(from, from + pageSize - 1);
+      if (error) throw new Error(error.message);
+      const batch = data ?? [];
+      allRows.push(...batch);
+      if (batch.length < pageSize) break;
+    }
+    return allRows;
+  }
+
   async fetchAdminSnapshot(): Promise<AdminSnapshot> {
     const client = this.requireClient();
-    const [settingsRes, stateRes, playersRes, profilesRes, bidsRes, regsRes] = await Promise.all([
+    const [settingsRes, stateRes, playerRows, profileRows, bidsRes, regRows] = await Promise.all([
       client.from('auction_settings').select('*').eq('id', 1).single(),
       client.from('auction_state').select('*').eq('id', 1).single(),
-      client.from('players').select(PLAYER_LIGHT_COLS).order('created_at', { ascending: false }),
-      client.from('profiles').select('*').order('created_at', { ascending: true }),
-      client.from('bids').select('*').order('created_at', { ascending: false }).limit(120),
-      client.from('player_registrations').select(REG_LIGHT_COLS).order('created_at', { ascending: false }),
+      this.fetchAllPagedRows((from, to) =>
+        client
+          .from('players')
+          .select(PLAYER_LIGHT_COLS)
+          .order('created_at', { ascending: false })
+          .range(from, to)
+      ),
+      this.fetchAllPagedRows((from, to) =>
+        client.from('profiles').select('*').order('created_at', { ascending: true }).range(from, to)
+      ),
+      client.from('bids').select('*').order('created_at', { ascending: false }).limit(300),
+      this.fetchAllPagedRows((from, to) =>
+        client
+          .from('player_registrations')
+          .select(REG_LIGHT_COLS)
+          .order('created_at', { ascending: false })
+          .range(from, to)
+      ),
     ]);
 
     if (settingsRes.error) throw new Error(settingsRes.error.message);
     if (stateRes.error) throw new Error(stateRes.error.message);
-    if (playersRes.error) throw new Error(playersRes.error.message);
-    if (profilesRes.error) throw new Error(profilesRes.error.message);
     if (bidsRes.error) throw new Error(bidsRes.error.message);
-    if (regsRes.error) throw new Error(regsRes.error.message);
 
     const stageRow = stateRes.data as Record<string, unknown> | null;
     const stage = mapAdminStage(stageRow);
@@ -632,10 +662,10 @@ class SupabaseBackend implements AuctionBackendAdapter {
     return {
       settings: mapSettings(settingsRes.data as Record<string, unknown> | null),
       stage,
-      players: this.hydratePlayerRows((playersRes.data ?? []) as Record<string, unknown>[]),
-      profiles: (profilesRes.data ?? []).map((u) => mapProfile(u as Record<string, unknown>)),
+      players: this.hydratePlayerRows(playerRows as Record<string, unknown>[]),
+      profiles: (profileRows as Record<string, unknown>[]).map((u) => mapProfile(u)),
       bids,
-      registrations: this.hydrateRegistrationRows((regsRes.data ?? []) as Record<string, unknown>[]),
+      registrations: this.hydrateRegistrationRows(regRows as Record<string, unknown>[]),
     };
   }
 
@@ -643,7 +673,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
     const client = this.requireClient();
     const [stateRes, bidsRes] = await Promise.all([
       client.from('auction_state').select('*').eq('id', 1).single(),
-      client.from('bids').select('*').order('created_at', { ascending: false }).limit(120),
+      client.from('bids').select('*').order('created_at', { ascending: false }).limit(300),
     ]);
     if (stateRes.error) throw new Error(stateRes.error.message);
     if (bidsRes.error) throw new Error(bidsRes.error.message);
@@ -838,14 +868,16 @@ class SupabaseBackend implements AuctionBackendAdapter {
     const payload = this.buildPlayerUpdatePayload(updates);
     if (Object.keys(payload).length === 0) return;
     const client = this.requireClient();
-    const { error } = await client.from('players').update(payload).in('id', playerIds);
-    if (error && /category/i.test(error.message) && 'category' in payload) {
-      delete payload.category;
-      if (Object.keys(payload).length === 0) return;
-      const { error: retryErr } = await client.from('players').update(payload).in('id', playerIds);
-      if (retryErr) throw new Error(retryErr.message);
-    } else if (error) {
-      throw new Error(error.message);
+    for (const chunk of chunkItems(playerIds)) {
+      const { error } = await client.from('players').update(payload).in('id', chunk);
+      if (error && /category/i.test(error.message) && 'category' in payload) {
+        delete payload.category;
+        if (Object.keys(payload).length === 0) return;
+        const { error: retryErr } = await client.from('players').update(payload).in('id', chunk);
+        if (retryErr) throw new Error(retryErr.message);
+      } else if (error) {
+        throw new Error(error.message);
+      }
     }
     if (updates.photoUrl !== undefined) {
       for (const pid of playerIds) {
@@ -870,8 +902,10 @@ class SupabaseBackend implements AuctionBackendAdapter {
     for (const soldId of soldPlayerIds) {
       await client.rpc('admin_revert_sold_player', { p_player_id: soldId });
     }
-    const { error } = await client.from('players').delete().in('id', playerIds);
-    if (error) throw new Error(error.message);
+    for (const chunk of chunkItems(playerIds)) {
+      const { error } = await client.from('players').delete().in('id', chunk);
+      if (error) throw new Error(error.message);
+    }
     for (const pid of playerIds) {
       this.playerPhotoCache.delete(pid);
       this.playerPhotoBytesCache.delete(pid);
@@ -900,11 +934,18 @@ class SupabaseBackend implements AuctionBackendAdapter {
 
   async reAuctionUnsold(playerIds?: string[]): Promise<void> {
     const client = this.requireClient();
-    let query = client.from('players').update({ status: 'available' }).eq('status', 'unsold');
     if (playerIds && playerIds.length > 0) {
-      query = query.in('id', playerIds);
+      for (const chunk of chunkItems(playerIds)) {
+        const { error } = await client
+          .from('players')
+          .update({ status: 'available' })
+          .eq('status', 'unsold')
+          .in('id', chunk);
+        if (error) throw new Error(error.message);
+      }
+      return;
     }
-    const { error } = await query;
+    const { error } = await client.from('players').update({ status: 'available' }).eq('status', 'unsold');
     if (error) throw new Error(error.message);
   }
 
@@ -1062,11 +1103,11 @@ class SupabaseBackend implements AuctionBackendAdapter {
 
   async deletePlayerRegistrations(regIds: string[]): Promise<void> {
     if (regIds.length === 0) return;
-    const { error } = await this.requireClient()
-      .from('player_registrations')
-      .delete()
-      .in('id', regIds);
-    if (error) throw new Error(error.message);
+    const client = this.requireClient();
+    for (const chunk of chunkItems(regIds)) {
+      const { error } = await client.from('player_registrations').delete().in('id', chunk);
+      if (error) throw new Error(error.message);
+    }
     for (const id of regIds) {
       this.regPhotoCache.delete(id);
     }
@@ -1212,9 +1253,17 @@ class SupabaseBackend implements AuctionBackendAdapter {
     if (!rpcErr) return;
 
     // Fallback when RPC migration hasn't run yet: recalculate remaining_purse cleanly per team
-    const [{ data: captains }, { data: soldRows }] = await Promise.all([
-      client.from('profiles').select('id').eq('role', 'user'),
-      client.from('players').select('sold_to_user_id, sold_price').eq('status', 'sold'),
+    const [captains, soldRows] = await Promise.all([
+      this.fetchAllPagedRows((from, to) =>
+        client.from('profiles').select('id').eq('role', 'user').range(from, to)
+      ),
+      this.fetchAllPagedRows((from, to) =>
+        client
+          .from('players')
+          .select('sold_to_user_id, sold_price')
+          .eq('status', 'sold')
+          .range(from, to)
+      ),
     ]);
 
     const spentByTeam = new Map<string, number>();
@@ -1388,12 +1437,20 @@ class SupabaseBackend implements AuctionBackendAdapter {
     };
   }
 
-  subscribePublicBroadcast(onUpdate: () => void): () => void {
+  subscribePublicBroadcast(
+    onUpdate: () => void,
+    onStageChange?: (stage: AuctionPublicState) => void
+  ): () => void {
     const client = this.requireClient();
     const uid = Math.random().toString(36).slice(2, 8);
     const channel = client
       .channel(`kpfs_public_broadcast_${uid}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_public_state' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_public_state' }, (payload) => {
+        if (onStageChange && payload.new && typeof payload.new === 'object') {
+          onStageChange(mapPublicStage(payload.new as Record<string, unknown>));
+        }
+        onUpdate();
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, onUpdate)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, (payload) => {
         this.syncPlayerRealtimeCache(payload);
@@ -1539,16 +1596,22 @@ class SupabaseBackend implements AuctionBackendAdapter {
    */
   async fetchUserSnapshot(userId: string): Promise<UserSnapshot> {
     const client = this.requireClient();
-    const [settingsRes, publicRes, myStatusRes, wonRes] = await Promise.all([
+    const [settingsRes, publicRes, myStatusRes, wonRows] = await Promise.all([
       client.from('auction_settings').select('*').eq('id', 1).single(),
       client.from('auction_public_state').select('*').eq('id', 1).single(),
       client.rpc('get_my_bid_status'),
-      client.from('players').select('*').eq('sold_to_user_id', userId).eq('status', 'sold'),
+      this.fetchAllPagedRows((from, to) =>
+        client
+          .from('players')
+          .select('*')
+          .eq('sold_to_user_id', userId)
+          .eq('status', 'sold')
+          .range(from, to)
+      ),
     ]);
 
     if (settingsRes.error) throw new Error(settingsRes.error.message);
     if (publicRes.error) throw new Error(publicRes.error.message);
-    if (wonRes.error) throw new Error(wonRes.error.message);
 
     const stage = mapPublicStage(publicRes.data as Record<string, unknown> | null);
     let activePlayer: Player | null = null;
@@ -1570,7 +1633,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
       }
     }
 
-    const myWonPlayers = ((wonRes.data ?? []) as Record<string, unknown>[]).map((p) => {
+    const myWonPlayers = (wonRows as Record<string, unknown>[]).map((p) => {
       const mapped = mapPlayer(p);
       if (mapped.photoUrl) {
         this.playerPhotoCache.set(mapped.id, mapped.photoUrl);
@@ -1599,11 +1662,20 @@ class SupabaseBackend implements AuctionBackendAdapter {
     return this.hydratePlayerRows(data as Record<string, unknown>[]);
   }
 
-  subscribeUser(userId: string, onUpdate: () => void): () => void {
+  subscribeUser(
+    userId: string,
+    onUpdate: () => void,
+    onStageChange?: (stage: AuctionPublicState) => void
+  ): () => void {
     const client = this.requireClient();
     const channel = client
       .channel(`kpfs_user_anon_${userId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_public_state' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_public_state' }, (payload) => {
+        if (onStageChange && payload.new && typeof payload.new === 'object') {
+          onStageChange(mapPublicStage(payload.new as Record<string, unknown>));
+        }
+        onUpdate();
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, onUpdate)
       .on(
         'postgres_changes',

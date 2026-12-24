@@ -57,12 +57,28 @@ export default async function handler(req: any, res: any) {
   const mode = body.mode === 'whole' ? 'whole' : 'selected';
   const nowIso = new Date().toISOString();
 
-  const { data: allPlayers, error: playersErr } = await supabaseAdmin
-    .from('players')
-    .select('id, status, sold_to_user_id, sold_price');
-
-  if (playersErr) {
-    return res.status(500).json({ error: playersErr.message });
+  const allPlayers: Array<{
+    id: string;
+    status: string;
+    sold_to_user_id: string | null;
+    sold_price: number | null;
+  }> = [];
+  for (let from = 0; ; from += 1000) {
+    const { data: pageRows, error: playersErr } = await supabaseAdmin
+      .from('players')
+      .select('id, status, sold_to_user_id, sold_price')
+      .range(from, from + 999);
+    if (playersErr) {
+      return res.status(500).json({ error: playersErr.message });
+    }
+    const batch = (pageRows ?? []) as Array<{
+      id: string;
+      status: string;
+      sold_to_user_id: string | null;
+      sold_price: number | null;
+    }>;
+    allPlayers.push(...batch);
+    if (batch.length < 1000) break;
   }
 
   const resetStageToLobby = async () => {
@@ -115,13 +131,20 @@ export default async function handler(req: any, res: any) {
       .neq('id', '00000000-0000-0000-0000-000000000000');
     if (plyUpdErr) return res.status(500).json({ error: plyUpdErr.message });
 
-    const { data: captains, error: capErr } = await supabaseAdmin
-      .from('profiles')
-      .select('id, total_purse')
-      .eq('role', 'user');
-    if (capErr) return res.status(500).json({ error: capErr.message });
+    const captains: Array<{ id: string; total_purse: number | null }> = [];
+    for (let from = 0; ; from += 1000) {
+      const { data: capPage, error: capErr } = await supabaseAdmin
+        .from('profiles')
+        .select('id, total_purse')
+        .eq('role', 'user')
+        .range(from, from + 999);
+      if (capErr) return res.status(500).json({ error: capErr.message });
+      const batch = (capPage ?? []) as Array<{ id: string; total_purse: number | null }>;
+      captains.push(...batch);
+      if (batch.length < 1000) break;
+    }
 
-    for (const c of captains ?? []) {
+    for (const c of captains) {
       const { error: refErr } = await supabaseAdmin
         .from('profiles')
         .update({ remaining_purse: c.total_purse })
@@ -182,13 +205,18 @@ export default async function handler(req: any, res: any) {
 
   if (refundByCaptain.size > 0) {
     const captainIds = Array.from(refundByCaptain.keys());
-    const { data: capRows, error: capErr } = await supabaseAdmin
-      .from('profiles')
-      .select('id, total_purse, remaining_purse')
-      .in('id', captainIds);
-    if (capErr) return res.status(500).json({ error: capErr.message });
+    const capRows: Array<{ id: string; total_purse: number | null; remaining_purse: number | null }> = [];
+    for (let i = 0; i < captainIds.length; i += 80) {
+      const chunk = captainIds.slice(i, i + 80);
+      const { data, error: capErr } = await supabaseAdmin
+        .from('profiles')
+        .select('id, total_purse, remaining_purse')
+        .in('id', chunk);
+      if (capErr) return res.status(500).json({ error: capErr.message });
+      if (data) capRows.push(...data);
+    }
 
-    for (const c of capRows ?? []) {
+    for (const c of capRows) {
       const refund = refundByCaptain.get(c.id) ?? 0;
       const nextRemaining = Math.min(
         Number(c.total_purse ?? 0),
@@ -202,22 +230,25 @@ export default async function handler(req: any, res: any) {
     }
   }
 
-  const { error: bidDelErr } = await supabaseAdmin
-    .from('bids')
-    .delete()
-    .in('player_id', targetIds);
-  if (bidDelErr) return res.status(500).json({ error: bidDelErr.message });
+  for (let i = 0; i < targetIds.length; i += 80) {
+    const chunk = targetIds.slice(i, i + 80);
+    const { error: bidDelErr } = await supabaseAdmin
+      .from('bids')
+      .delete()
+      .in('player_id', chunk);
+    if (bidDelErr) return res.status(500).json({ error: bidDelErr.message });
 
-  const { error: plyUpdErr } = await supabaseAdmin
-    .from('players')
-    .update({
-      status: 'available',
-      sold_to_user_id: null,
-      sold_price: null,
-      sold_at: null,
-    })
-    .in('id', targetIds);
-  if (plyUpdErr) return res.status(500).json({ error: plyUpdErr.message });
+    const { error: plyUpdErr } = await supabaseAdmin
+      .from('players')
+      .update({
+        status: 'available',
+        sold_to_user_id: null,
+        sold_price: null,
+        sold_at: null,
+      })
+      .in('id', chunk);
+    if (plyUpdErr) return res.status(500).json({ error: plyUpdErr.message });
+  }
 
   const remainingFinishedCount = (allPlayers ?? []).filter(
     (p) => !targetIdSet.has(p.id) && (p.status === 'sold' || p.status === 'unsold')
