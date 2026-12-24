@@ -157,17 +157,56 @@ export default async function handler(req: any, res: any) {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  // 1. Verify caller is an authenticated Admin
-  const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(jwt);
+  let body: UpdateCaptainRequestBody;
+  try {
+    body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as UpdateCaptainRequestBody;
+  } catch {
+    return res.status(400).json({ error: 'Invalid request body.' });
+  }
+
+  const userId = String(body?.userId || '').trim();
+
+  // 1. Verify the caller and load the Captain records in parallel (nothing is written or returned before the Admin check)
+  const [{ data: userData, error: userErr }, targetResult, authResult] = await Promise.all([
+    supabaseAdmin.auth.getUser(jwt),
+    userId
+      ? supabaseAdmin.from('profiles').select('*').eq('id', userId).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    userId
+      ? supabaseAdmin.auth.admin.getUserById(userId)
+      : Promise.resolve({ data: { user: null }, error: null }),
+  ]);
   if (userErr || !userData.user) {
     return res.status(401).json({ error: userErr?.message || 'Invalid session token.' });
   }
 
-  const { data: callerProfile, error: callerErr } = await supabaseAdmin
-    .from('profiles')
-    .select('role, display_name, email')
-    .eq('id', userData.user.id)
-    .single();
+  // 2. Validate & normalize input fields (before the remaining lookups so they can run together)
+  const target = targetResult.data as Record<string, any> | null;
+  const displayName = String(body.displayName ?? target?.display_name ?? '').trim();
+  const teamName = String(body.teamName ?? target?.team_name ?? '').trim();
+  const email = String(body.email ?? target?.email ?? '').trim().toLowerCase();
+  const rawUsername = String(body.username ?? target?.username ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '.')
+    .replace(/[^a-z0-9._-]/g, '');
+  const username = rawUsername || email.split('@')[0].replace(/[^a-z0-9._-]/g, '') || 'captain';
+  const emailValid = Boolean(email) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+  const [{ data: callerProfile, error: callerErr }, { data: emailConflict }, { data: userConflict }] =
+    await Promise.all([
+      supabaseAdmin
+        .from('profiles')
+        .select('role, display_name, email')
+        .eq('id', userData.user.id)
+        .single(),
+      userId && emailValid
+        ? supabaseAdmin.from('profiles').select('id').ilike('email', email).neq('id', userId).limit(1).maybeSingle()
+        : Promise.resolve({ data: null }),
+      userId
+        ? supabaseAdmin.from('profiles').select('id').ilike('username', username).neq('id', userId).limit(1).maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
 
   if (callerErr || !callerProfile || callerProfile.role !== 'admin') {
     return res.status(403).json({ error: 'Only Admins can update Captain accounts.' });
@@ -177,27 +216,11 @@ export default async function handler(req: any, res: any) {
     ? `${callerProfile.display_name} (${userData.user.email || callerProfile.email || ''})`
     : String(userData.user.email || 'Admin Host');
 
-  let body: UpdateCaptainRequestBody;
-  try {
-    body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as UpdateCaptainRequestBody;
-  } catch {
-    return res.status(400).json({ error: 'Invalid request body.' });
-  }
-
-  const userId = String(body?.userId || '').trim();
   if (!userId) {
     return res.status(400).json({ error: 'Missing Captain userId.' });
   }
-
-  // 2. Load existing Captain profile and verify role === 'user'
-  const { data: target, error: targetErr } = await supabaseAdmin
-    .from('profiles')
-    .select('*')
-    .eq('id', userId)
-    .maybeSingle();
-
-  if (targetErr) {
-    return res.status(400).json({ error: targetErr.message });
+  if (targetResult.error) {
+    return res.status(400).json({ error: targetResult.error.message });
   }
   if (!target) {
     return res.status(404).json({ error: 'Captain account not found.' });
@@ -205,28 +228,15 @@ export default async function handler(req: any, res: any) {
   if (target.role !== 'user') {
     return res.status(400).json({ error: 'Only Captain accounts can be edited here.' });
   }
-
-  // 3. Validate & normalize input fields
-  const displayName = String(body.displayName ?? target.display_name ?? '').trim();
-  const teamName = String(body.teamName ?? target.team_name ?? '').trim();
-  const email = String(body.email ?? target.email ?? '').trim().toLowerCase();
-
   if (!displayName) {
     return res.status(400).json({ error: 'Captain Name is required.' });
   }
   if (!teamName) {
     return res.status(400).json({ error: 'Team Name is required.' });
   }
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (!emailValid) {
     return res.status(400).json({ error: 'Please enter a valid Email address.' });
   }
-
-  const rawUsername = String(body.username ?? target.username ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, '.')
-    .replace(/[^a-z0-9._-]/g, '');
-  const username = rawUsername || email.split('@')[0].replace(/[^a-z0-9._-]/g, '') || 'captain';
 
   const rawCode = String(body.teamCode ?? target.team_code ?? '')
     .trim()
@@ -246,7 +256,7 @@ export default async function handler(req: any, res: any) {
     return res.status(400).json({ error: 'Password must be at least 6 characters.' });
   }
 
-  // 4. Purse calculation guarding spent amount
+  // 3. Purse calculation guarding spent amount
   const oldTotal = Number(target.total_purse ?? 0);
   const oldRemaining = Number(target.remaining_purse ?? 0);
   const spent = Math.max(0, oldTotal - oldRemaining);
@@ -265,37 +275,23 @@ export default async function handler(req: any, res: any) {
   }
   const nextRemaining = Math.max(0, nextTotal - spent);
 
-  // 5. Enforce unique Email and Username against other profiles
-  const { data: emailConflict } = await supabaseAdmin
-    .from('profiles')
-    .select('id, email')
-    .ilike('email', email)
-    .neq('id', userId)
-    .maybeSingle();
-
+  // 4. Enforce unique Email and Username against other profiles
   if (emailConflict) {
     return res.status(400).json({ error: `Email "${email}" is already used by another account.` });
   }
-
-  const { data: userConflict } = await supabaseAdmin
-    .from('profiles')
-    .select('id, username')
-    .ilike('username', username)
-    .neq('id', userId)
-    .maybeSingle();
-
   if (userConflict) {
     return res.status(400).json({ error: `Username "@${username}" is already taken.` });
   }
 
-  // 6. Sync Supabase Auth credentials & metadata first (so Auth & Profiles never diverge)
-  const { data: authRecord, error: getAuthErr } = await supabaseAdmin.auth.admin.getUserById(userId);
-  if (getAuthErr || !authRecord?.user) {
+  // 5. Sync Supabase Auth credentials & metadata first (so Auth & Profiles never diverge); skipped when unchanged
+  const authUser = authResult.data?.user;
+  if (authResult.error || !authUser) {
     return res.status(404).json({
-      error: getAuthErr?.message || 'Matching Auth login record was not found for this Captain.',
+      error: authResult.error?.message || 'Matching Auth login record was not found for this Captain.',
     });
   }
 
+  const meta = (authUser.user_metadata || {}) as Record<string, unknown>;
   const authUpdates: {
     email?: string;
     password?: string;
@@ -314,19 +310,28 @@ export default async function handler(req: any, res: any) {
     },
   };
 
-  if (authRecord.user.email?.toLowerCase() !== email) {
+  if (authUser.email?.toLowerCase() !== email) {
     authUpdates.email = email;
   }
   if (password.length > 0) {
     authUpdates.password = password;
   }
 
-  const { error: authUpdateErr } = await supabaseAdmin.auth.admin.updateUserById(userId, authUpdates);
-  if (authUpdateErr) {
-    return res.status(400).json({ error: authUpdateErr.message });
+  const authNeedsUpdate =
+    Boolean(authUpdates.email || authUpdates.password) ||
+    !authUser.email_confirmed_at ||
+    meta.display_name !== displayName ||
+    meta.team_name !== teamName ||
+    meta.role !== 'user';
+
+  if (authNeedsUpdate) {
+    const { error: authUpdateErr } = await supabaseAdmin.auth.admin.updateUserById(userId, authUpdates);
+    if (authUpdateErr) {
+      return res.status(400).json({ error: authUpdateErr.message });
+    }
   }
 
-  // 7. Update public.profiles row (with seamless fallback if team_logo_url migration hasn't run yet)
+  // 6. Update public.profiles row (with seamless fallback if team_logo_url migration hasn't run yet)
   const baseProfileUpdate: Record<string, unknown> = {
     email,
     username,
@@ -348,6 +353,7 @@ export default async function handler(req: any, res: any) {
     .select('*')
     .single();
 
+  let logoFallbackNeeded = false;
   if (profErr && /team_logo_url/i.test(profErr.message)) {
     const retry = await supabaseAdmin
       .from('profiles')
@@ -358,32 +364,18 @@ export default async function handler(req: any, res: any) {
     updatedProfile = retry.data;
     profErr = retry.error;
     if (!profErr && hasLogoField) {
-      await persistFallbackTeamLogo(supabaseAdmin, userId, nextTeamLogoUrl ?? null);
+      logoFallbackNeeded = true;
       if (updatedProfile) {
         (updatedProfile as Record<string, unknown>).team_logo_url = nextTeamLogoUrl ?? null;
       }
     }
   } else if (!profErr && hasLogoField) {
     // Keep fallback marker clean once native column succeeds
-    await persistFallbackTeamLogo(supabaseAdmin, userId, nextTeamLogoUrl ?? null);
+    logoFallbackNeeded = true;
   }
 
   if (profErr || !updatedProfile) {
     return res.status(400).json({ error: profErr?.message || 'Failed updating Captain profile.' });
-  }
-
-  // 8. Refresh denormalized public auction state if this Captain currently leads the active lot
-  const { data: stateRow } = await supabaseAdmin
-    .from('auction_state')
-    .select('highest_bidder_id')
-    .eq('id', 1)
-    .maybeSingle();
-
-  if (stateRow?.highest_bidder_id === userId) {
-    await supabaseAdmin
-      .from('auction_state')
-      .update({ updated_at: new Date().toISOString() })
-      .eq('id', 1);
   }
 
   const changeNotes: string[] = [];
@@ -393,14 +385,32 @@ export default async function handler(req: any, res: any) {
   if (typeof body.approved === 'boolean' && body.approved !== Boolean(target.approved)) {
     changeNotes.push(approved ? 'approved' : 'suspended');
   }
-  await recordAuditEvent(supabaseAdmin, {
-    actionType: 'CAPTAIN_UPDATED',
-    category: 'captain',
-    title: `Captain Updated — ${teamName}`,
-    details: `${displayName} (${teamName} [${teamCode}])${changeNotes.length ? ` • ${changeNotes.join(', ')}` : ' profile edited'}.`,
-    actorName,
-    targetName: `${displayName} (${teamName})`,
-  });
+
+  // 7. Fallback logo marker, live-lot refresh and audit log are independent, so run them together
+  await Promise.all([
+    logoFallbackNeeded ? persistFallbackTeamLogo(supabaseAdmin, userId, nextTeamLogoUrl ?? null) : null,
+    (async () => {
+      const { data: stateRow } = await supabaseAdmin
+        .from('auction_state')
+        .select('highest_bidder_id')
+        .eq('id', 1)
+        .maybeSingle();
+      if (stateRow?.highest_bidder_id === userId) {
+        await supabaseAdmin
+          .from('auction_state')
+          .update({ updated_at: new Date().toISOString() })
+          .eq('id', 1);
+      }
+    })(),
+    recordAuditEvent(supabaseAdmin, {
+      actionType: 'CAPTAIN_UPDATED',
+      category: 'captain',
+      title: `Captain Updated — ${teamName}`,
+      details: `${displayName} (${teamName} [${teamCode}])${changeNotes.length ? ` • ${changeNotes.join(', ')}` : ' profile edited'}.`,
+      actorName,
+      targetName: `${displayName} (${teamName})`,
+    }),
+  ]);
 
   return res.status(200).json({ ok: true, profile: updatedProfile });
 }

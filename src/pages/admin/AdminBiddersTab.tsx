@@ -268,11 +268,11 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
         teamName: editTeamName.trim(),
         teamCode: editTeamCode.trim().toUpperCase(),
         teamColor: editTeamColor,
-        teamLogoUrl: editTeamLogoUrl,
+        ...(editTeamLogoUrl !== (editingBidder.teamLogoUrl ?? null) ? { teamLogoUrl: editTeamLogoUrl } : {}),
         totalPurse: parsedPurse,
         approved: editApproved,
       });
-      await onRefresh();
+      void onRefresh().catch(() => {});
       showToast(
         `Updated ${editDisplayName.trim()} (${editTeamName.trim()})${cleanPassword ? ' & password reset' : ''}!`,
         'success'
