@@ -108,7 +108,7 @@ html.light .stadium-bg {
   color: #1d1d1f;
 }
 
-html.light .glass-card {
+html.light .glass-card:not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
   background: rgba(255, 255, 255, 0.72) !important;
   backdrop-filter: blur(26px) saturate(185%) !important;
   -webkit-backdrop-filter: blur(26px) saturate(185%) !important;
@@ -120,7 +120,7 @@ html.light .glass-card {
   color: #1d1d1f;
 }
 
-html.light .glass-panel {
+html.light .glass-panel:not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
   background: rgba(255, 255, 255, 0.65) !important;
   backdrop-filter: blur(20px) saturate(180%) !important;
   -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
@@ -175,10 +175,10 @@ html.light [data-keep-dark='true'] .text-white {
 html.light :is(.text-emerald-200, .text-emerald-300, .text-emerald-400, .text-green-300):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
   color: #047857;
 }
-html.light :is(.text-amber-200, .text-amber-300, .text-amber-400, .text-yellow-300, .text-yellow-400, .text-\[\#FFD21F\]):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
+html.light :is(.text-amber-100, .text-amber-200, .text-amber-300, .text-amber-400, .text-yellow-300, .text-yellow-400, .text-\[\#FFD21F\]):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
   color: #b45309;
 }
-html.light :is(.text-red-200, .text-red-300, .text-red-400, .text-rose-200, .text-rose-300, .text-rose-400):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
+html.light :is(.text-red-200, .text-red-300, .text-red-400, .text-rose-100, .text-rose-200, .text-rose-300, .text-rose-400):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
   color: #be123c;
 }
 html.light :is(.text-sky-200, .text-sky-300, .text-sky-400, .text-cyan-300, .text-cyan-400, .text-\[\#0DC0E8\]):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
@@ -252,9 +252,7 @@ html.light :is(
   border-color: rgba(15, 23, 42, 0.1) !important;
 }
 
-html.light input,
-html.light select,
-html.light textarea {
+html.light :is(input, select, textarea):not([data-keep-dark='true']):not([data-keep-dark='true'] *) {
   background-color: rgba(255, 255, 255, 0.9) !important;
   color: #1d1d1f !important;
   border-color: rgba(15, 23, 42, 0.14) !important;

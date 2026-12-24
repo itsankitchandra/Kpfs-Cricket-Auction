@@ -63,9 +63,9 @@ function formatTimeAgo(iso: string): string {
 }
 
 function DeviceTypeIcon({ type }: { type: string }) {
-  if (type === 'Mobile') return <Smartphone className="h-4 w-4 text-[#0DC0E8]" />;
-  if (type === 'Tablet') return <Tablet className="h-4 w-4 text-amber-300" />;
-  return <Laptop className="h-4 w-4 text-emerald-300" />;
+  if (type === 'Mobile') return <Smartphone className="h-4 w-4 text-sky-600 dark:text-[#0DC0E8]" />;
+  if (type === 'Tablet') return <Tablet className="h-4 w-4 text-amber-600 dark:text-amber-300" />;
+  return <Laptop className="h-4 w-4 text-emerald-600 dark:text-emerald-300" />;
 }
 
 export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> = ({
@@ -298,21 +298,18 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
   if (typeof document === 'undefined') return null;
 
   return createPortal(
-    <div
-      data-keep-dark="true"
-      className="fixed inset-0 z-50 flex flex-col bg-[#060A14]/95 backdrop-blur-md text-slate-100"
-    >
+    <div className="fixed inset-0 z-50 flex flex-col bg-[#F5F5F7] text-slate-900 dark:bg-[#060A14] dark:text-slate-100">
       {/* Top Bar */}
-      <div className="border-b border-white/10 bg-[#080E1E] px-4 py-3 sm:px-8 flex flex-wrap items-center justify-between gap-3">
+      <div className="border-b border-slate-200 bg-white/90 backdrop-blur-xl px-4 py-3 sm:px-8 flex flex-wrap items-center justify-between gap-3 dark:border-white/10 dark:bg-[#080E1E]">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl kpfs-gradient text-white shadow-glowKpfs">
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="font-geo text-lg sm:text-xl font-extrabold uppercase text-white">
+            <h2 className="font-geo text-lg sm:text-xl font-extrabold uppercase text-slate-900 dark:text-white">
               Account Control, Devices &amp; System Logics
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Monitor shared-ID logins across devices, revoke specific device or user access, manage passwords &amp; inspect live rules.
             </p>
           </div>
@@ -323,18 +320,20 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
             type="button"
             disabled={loading}
             onClick={() => void loadSecurity(false)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-bold text-slate-200 hover:bg-white/10 disabled:opacity-50"
+            aria-label="Refresh"
+            title="Refresh"
+            className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200/80 disabled:opacity-50 dark:border-white/15 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
           >
-            <RefreshCw className={`h-3.5 w-3.5 text-[#0DC0E8] ${loading ? 'animate-spin' : ''}`} />
-            Refresh
+            <RefreshCw className={`h-4 w-4 text-sky-600 dark:text-[#0DC0E8] ${loading ? 'animate-spin' : ''}`} />
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-extrabold uppercase text-rose-200 hover:bg-rose-500/25"
+            aria-label="Close Settings"
+            title="Close"
+            className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-rose-300 bg-rose-50 text-rose-600 hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-200 dark:hover:bg-rose-500/25"
           >
             <X className="h-4 w-4" />
-            Close
           </button>
         </div>
       </div>
@@ -343,9 +342,9 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
       <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-8 space-y-5 max-w-[1440px] w-full mx-auto">
         {/* Shared-ID Multi-Device Alert Banner */}
         {sharedIdAdminUsers.length > 0 && (
-          <div className="rounded-2xl border border-amber-500/45 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-100">
+          <div className="rounded-2xl border border-amber-400/60 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900 dark:border-amber-500/45 dark:bg-amber-500/10 dark:text-amber-100">
             <div className="flex items-center gap-2.5">
-              <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
+              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
               <span>
                 <strong>Shared Admin ID Active:</strong>{' '}
                 {sharedIdAdminUsers
@@ -356,7 +355,7 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
                   .join(' • ')}
               </span>
             </div>
-            <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-amber-300">
+            <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-amber-800 dark:text-amber-300">
               Multi-Device Login Detected
             </span>
           </div>
@@ -364,14 +363,14 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
 
         {/* Section Switcher + Role Filter */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-slate-950/80 p-1">
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-white shadow-sm p-1 dark:border-white/10 dark:bg-slate-950/80 dark:shadow-none">
             <button
               type="button"
               onClick={() => setSecTab('devices')}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
                 secTab === 'devices'
                   ? 'kpfs-gradient text-white shadow-sm'
-                  : 'text-slate-300 hover:text-white'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
               }`}
             >
               <MonitorSmartphone className="h-3.5 w-3.5" />
@@ -383,7 +382,7 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
                 secTab === 'accounts'
                   ? 'kpfs-gradient text-white shadow-sm'
-                  : 'text-slate-300 hover:text-white'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
               }`}
             >
               <Users className="h-3.5 w-3.5" />
@@ -395,7 +394,7 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
                 secTab === 'logs'
                   ? 'kpfs-gradient text-white shadow-sm'
-                  : 'text-slate-300 hover:text-white'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
               }`}
             >
               <History className="h-3.5 w-3.5" />
@@ -407,7 +406,7 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
                 secTab === 'logics'
                   ? 'kpfs-gradient text-white shadow-sm'
-                  : 'text-slate-300 hover:text-white'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
               }`}
             >
               <Cpu className="h-3.5 w-3.5" />
@@ -432,7 +431,7 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
                   className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                     roleFilter === r.id
                       ? 'bg-[#0DC0E8] text-slate-950'
-                      : 'border border-white/10 bg-white/5 text-slate-300 hover:text-white'
+                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:text-white'
                   }`}
                 >
                   {r.label}
@@ -453,11 +452,11 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
 
         {/* 1. DEVICES & GRANULAR SESSION REVOCATION */}
         {secTab === 'devices' && (
-          <div className="glass-card rounded-2xl overflow-hidden border border-white/10">
+          <div className="rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#0B1222]/90 dark:shadow-none">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs sm:text-sm">
                 <thead>
-                  <tr className="border-b border-white/10 bg-slate-950/70 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:border-white/10 dark:bg-slate-950/70 dark:text-slate-400">
                     <th className="py-3 px-4">Account &amp; Role</th>
                     <th className="py-3 px-3">Device / Browser / OS</th>
                     <th className="py-3 px-3">IP &amp; Portal</th>
@@ -466,10 +465,10 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
                     <th className="py-3 px-4 text-right">Device Access Control</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.06]">
+                <tbody className="divide-y divide-slate-200 dark:divide-white/[0.06]">
                   {filteredDevices.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-12 text-center text-sm text-slate-400">
+                      <td colSpan={6} className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
                         No device sessions recorded yet. Active Admin, Roulette &amp; Captain browsers report in every 12 seconds.
                       </td>
                     </tr>
@@ -481,41 +480,41 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
                       return (
                         <tr
                           key={dev.deviceSessionId}
-                          className={`hover:bg-white/[0.02] ${dev.revoked ? 'opacity-65' : ''}`}
+                          className={`hover:bg-slate-50 dark:hover:bg-white/[0.02] ${dev.revoked ? 'opacity-65' : ''}`}
                         >
                           <td className="py-3 px-4">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-bold text-white">{dev.displayName || dev.email}</span>
+                              <span className="font-bold text-slate-900 dark:text-white">{dev.displayName || dev.email}</span>
                               <span
                                 className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
                                   dev.role === 'admin'
-                                    ? 'bg-amber-500/20 text-amber-300'
+                                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
                                     : dev.role === 'roulette'
-                                      ? 'bg-rose-500/20 text-rose-300'
-                                      : 'bg-[#0DC0E8]/20 text-[#0DC0E8]'
+                                      ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+                                      : 'bg-sky-100 text-sky-700 dark:bg-[#0DC0E8]/20 dark:text-[#0DC0E8]'
                                 }`}
                               >
                                 {dev.role === 'user' ? 'Captain' : dev.role}
                               </span>
                               {sameUserCount > 1 && !dev.revoked && (
-                                <span className="rounded bg-amber-500/25 border border-amber-500/40 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-200">
+                                <span className="rounded bg-amber-100 border border-amber-300 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-800 dark:bg-amber-500/25 dark:border-amber-500/40 dark:text-amber-200">
                                   Shared ID ({sameUserCount} Devices)
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-slate-400">
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
                               {dev.email}
                               {dev.teamName ? ` • ${dev.teamName}` : ''}
                             </div>
                           </td>
                           <td className="py-3 px-3">
-                            <div className="flex items-center gap-2 font-semibold text-white">
+                            <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
                               <DeviceTypeIcon type={dev.deviceType} />
                               <span>
                                 {dev.os} • {dev.browser}
                               </span>
                               {isThisDevice && (
-                                <span className="rounded-full border border-emerald-500/45 bg-emerald-500/15 px-2 py-0.5 text-[9px] font-extrabold uppercase text-emerald-300">
+                                <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[9px] font-extrabold uppercase text-emerald-700 dark:border-emerald-500/45 dark:bg-emerald-500/15 dark:text-emerald-300">
                                   This Device
                                 </span>
                               )}
@@ -525,24 +524,24 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
                             </div>
                           </td>
                           <td className="py-3 px-3 text-xs">
-                            <div className="inline-flex items-center gap-1 font-mono text-slate-300">
-                              <Globe className="h-3 w-3 text-slate-500" />
+                            <div className="inline-flex items-center gap-1 font-mono text-slate-700 dark:text-slate-300">
+                              <Globe className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                               {dev.ipAddress || 'Unknown IP'}
                             </div>
-                            <div className="text-[10px] text-[#0DC0E8] font-mono">
+                            <div className="text-[10px] text-sky-700 dark:text-[#0DC0E8] font-mono">
                               {dev.portal || '/'}
                             </div>
                           </td>
-                          <td className="py-3 px-3 text-xs text-slate-300 tabular-nums-strict">
+                          <td className="py-3 px-3 text-xs text-slate-600 dark:text-slate-300 tabular-nums-strict">
                             {formatTimeAgo(dev.lastActiveAt)}
                           </td>
                           <td className="py-3 px-3">
                             {dev.revoked ? (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-rose-300">
+                              <span className="inline-flex items-center gap-1 rounded-full border border-rose-300 bg-rose-50 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300">
                                 <Lock className="h-3 w-3" /> Revoked
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-emerald-300">
+                              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300">
                                 <CheckCircle2 className="h-3 w-3" /> Active
                               </span>
                             )}
@@ -556,8 +555,8 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
                                   onClick={() => void handleToggleDeviceRevoke(dev)}
                                   className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold uppercase disabled:opacity-50 ${
                                     dev.revoked
-                                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                                      : 'border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+                                      ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25'
+                                      : 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25'
                                   }`}
                                 >
                                   {dev.revoked ? (
@@ -590,11 +589,11 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
 
         {/* 2. ALL ACCOUNTS CONTROL */}
         {secTab === 'accounts' && (
-          <div className="glass-card rounded-2xl overflow-hidden border border-white/10">
+          <div className="rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#0B1222]/90 dark:shadow-none">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs sm:text-sm">
                 <thead>
-                  <tr className="border-b border-white/10 bg-slate-950/70 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:border-white/10 dark:bg-slate-950/70 dark:text-slate-400">
                     <th className="py-3 px-4">User &amp; Email</th>
                     <th className="py-3 px-3">Role / Team</th>
                     <th className="py-3 px-3">Active Devices</th>
@@ -602,47 +601,47 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
                     <th className="py-3 px-4 text-right">Account Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.06]">
+                <tbody className="divide-y divide-slate-200 dark:divide-white/[0.06]">
                   {filteredAccounts.map((acc) => {
                     const activeDevs = activeDeviceCountByUser.get(acc.id) ?? 0;
                     const isSelf = acc.id === currentProfile?.id;
                     return (
-                      <tr key={acc.id} className="hover:bg-white/[0.02]">
+                      <tr key={acc.id} className="hover:bg-slate-50 dark:hover:bg-white/[0.02]">
                         <td className="py-3 px-4">
-                          <div className="flex items-center gap-2 font-bold text-white">
+                          <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
                             <span>{acc.displayName}</span>
                             {isSelf && (
-                              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-emerald-300">
+                              <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
                                 You
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-400">{acc.email}</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">{acc.email}</div>
                         </td>
                         <td className="py-3 px-3">
                           <span
                             className={`rounded px-2 py-0.5 text-[10px] font-extrabold uppercase ${
                               acc.role === 'admin'
-                                ? 'bg-amber-500/20 text-amber-300'
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
                                 : acc.role === 'roulette'
-                                  ? 'bg-rose-500/20 text-rose-300'
-                                  : 'bg-[#0DC0E8]/20 text-[#0DC0E8]'
+                                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+                                  : 'bg-sky-100 text-sky-700 dark:bg-[#0DC0E8]/20 dark:text-[#0DC0E8]'
                             }`}
                           >
                             {acc.role === 'user' ? 'Captain' : acc.role}
                           </span>
                           {acc.teamName && (
-                            <span className="ml-2 text-xs text-slate-300">{acc.teamName}</span>
+                            <span className="ml-2 text-xs text-slate-600 dark:text-slate-300">{acc.teamName}</span>
                           )}
                         </td>
                         <td className="py-3 px-3 font-bold tabular-nums-strict">
                           <span
                             className={
                               activeDevs > 1
-                                ? 'text-amber-300'
+                                ? 'text-amber-600 dark:text-amber-300'
                                 : activeDevs === 1
-                                  ? 'text-emerald-300'
-                                  : 'text-slate-500'
+                                  ? 'text-emerald-600 dark:text-emerald-300'
+                                  : 'text-slate-400 dark:text-slate-500'
                             }
                           >
                             {activeDevs} device(s)
@@ -650,11 +649,11 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
                         </td>
                         <td className="py-3 px-3">
                           {acc.approved ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-emerald-300">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
                               Approved
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-rose-300">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
                               Suspended
                             </span>
                           )}
@@ -664,7 +663,7 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
                             <button
                               type="button"
                               onClick={() => openEditAccount(acc)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-white/10"
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-200 dark:border-white/15 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
                             >
                               <Edit3 className="h-3 w-3" /> Edit / Password
                             </button>
@@ -675,7 +674,7 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
                                 onClick={() =>
                                   void handleRevokeAllUser(acc.id, acc.displayName, false)
                                 }
-                                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-extrabold uppercase text-rose-300 hover:bg-rose-500/25 disabled:opacity-50"
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-[11px] font-extrabold uppercase text-rose-700 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25"
                               >
                                 <ShieldAlert className="h-3 w-3" /> Sign Out All Devices
                               </button>
@@ -694,89 +693,89 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
         {/* 3. SYSTEM LOGICS & DATABASE READINESS */}
         {secTab === 'logics' && (
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="glass-card rounded-2xl border border-white/10 p-5 space-y-3">
-              <div className="flex items-center gap-2 text-sm font-extrabold uppercase text-white">
-                <Shield className="h-4 w-4 text-[#0DC0E8]" />
+            <div className="rounded-2xl border border-slate-200 bg-white shadow-sm p-5 space-y-3 dark:border-white/10 dark:bg-[#0B1222]/90 dark:shadow-none">
+              <div className="flex items-center gap-2 text-sm font-extrabold uppercase text-slate-900 dark:text-white">
+                <Shield className="h-4 w-4 text-sky-600 dark:text-[#0DC0E8]" />
                 Active Purse &amp; Bidding Reserve Logics
               </div>
-              <div className="space-y-2 text-xs text-slate-300">
-                <div className="flex justify-between border-b border-white/10 pb-1.5">
-                  <span className="text-slate-400">Team Budget</span>
-                  <span className="font-bold text-white">
+              <div className="space-y-2 text-xs text-slate-700 dark:text-slate-300">
+                <div className="flex justify-between border-b border-slate-200 dark:border-white/10 pb-1.5">
+                  <span className="text-slate-500 dark:text-slate-400">Team Budget</span>
+                  <span className="font-bold text-slate-900 dark:text-white">
                     {formatCurrency(rules.teamBudget, snapshot.settings.currencyLabel)}
                   </span>
                 </div>
-                <div className="flex justify-between border-b border-white/10 pb-1.5">
-                  <span className="text-slate-400">Total Squad Size</span>
-                  <span className="font-bold text-white">{rules.squadSize} Players</span>
+                <div className="flex justify-between border-b border-slate-200 dark:border-white/10 pb-1.5">
+                  <span className="text-slate-500 dark:text-slate-400">Total Squad Size</span>
+                  <span className="font-bold text-slate-900 dark:text-white">{rules.squadSize} Players</span>
                 </div>
-                <div className="flex justify-between border-b border-white/10 pb-1.5">
-                  <span className="text-slate-400">Boys Quota &amp; Reserve</span>
-                  <span className="font-bold text-[#0DC0E8]">
+                <div className="flex justify-between border-b border-slate-200 dark:border-white/10 pb-1.5">
+                  <span className="text-slate-500 dark:text-slate-400">Boys Quota &amp; Reserve</span>
+                  <span className="font-bold text-sky-700 dark:text-[#0DC0E8]">
                     {rules.categories.Boys.slots} slots @{' '}
                     {formatCurrency(rules.categories.Boys.basePrice, snapshot.settings.currencyLabel)}
                   </span>
                 </div>
-                <div className="flex justify-between border-b border-white/10 pb-1.5">
-                  <span className="text-slate-400">Girls Quota &amp; Reserve</span>
-                  <span className="font-bold text-fuchsia-300">
+                <div className="flex justify-between border-b border-slate-200 dark:border-white/10 pb-1.5">
+                  <span className="text-slate-500 dark:text-slate-400">Girls Quota &amp; Reserve</span>
+                  <span className="font-bold text-fuchsia-700 dark:text-fuchsia-300">
                     {rules.categories.Girls.slots} slots @{' '}
                     {formatCurrency(rules.categories.Girls.basePrice, snapshot.settings.currencyLabel)}
                   </span>
                 </div>
-                <div className="rounded-xl bg-slate-950/70 p-3 font-mono text-[11px] text-slate-300 leading-relaxed">
+                <div className="rounded-xl bg-slate-100 p-3 font-mono text-[11px] text-slate-700 leading-relaxed dark:bg-slate-950/70 dark:text-slate-300">
                   maxBidNextPlayer[c] = (teamBudget − usedAmount − remainingReserve) + basePrice[c]
                 </div>
               </div>
             </div>
 
-            <div className="glass-card rounded-2xl border border-white/10 p-5 space-y-3">
-              <div className="flex items-center gap-2 text-sm font-extrabold uppercase text-white">
-                <UserCheck className="h-4 w-4 text-emerald-400" />
+            <div className="rounded-2xl border border-slate-200 bg-white shadow-sm p-5 space-y-3 dark:border-white/10 dark:bg-[#0B1222]/90 dark:shadow-none">
+              <div className="flex items-center gap-2 text-sm font-extrabold uppercase text-slate-900 dark:text-white">
+                <UserCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                 Portal Guardrails &amp; Live Infrastructure
               </div>
-              <div className="space-y-2 text-xs text-slate-300">
-                <div className="flex justify-between border-b border-white/10 pb-1.5">
-                  <span className="text-slate-400">Player Registration Portal</span>
+              <div className="space-y-2 text-xs text-slate-700 dark:text-slate-300">
+                <div className="flex justify-between border-b border-slate-200 dark:border-white/10 pb-1.5">
+                  <span className="text-slate-500 dark:text-slate-400">Player Registration Portal</span>
                   <span
                     className={`font-extrabold uppercase ${
-                      registrationsOpen ? 'text-emerald-300' : 'text-rose-300'
+                      registrationsOpen ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-600 dark:text-rose-300'
                     }`}
                   >
                     {registrationsOpen ? 'Open' : 'Closed (Cutoff Active)'}
                   </span>
                 </div>
-                <div className="flex justify-between border-b border-white/10 pb-1.5">
-                  <span className="text-slate-400">Captains Online Readiness</span>
-                  <span className="font-bold text-white">
+                <div className="flex justify-between border-b border-slate-200 dark:border-white/10 pb-1.5">
+                  <span className="text-slate-500 dark:text-slate-400">Captains Online Readiness</span>
+                  <span className="font-bold text-slate-900 dark:text-white">
                     {readiness.activeCaptains} / {readiness.totalCaptains} Online
                   </span>
                 </div>
-                <div className="flex justify-between border-b border-white/10 pb-1.5">
-                  <span className="text-slate-400">SQL Activity Logs Table</span>
+                <div className="flex justify-between border-b border-slate-200 dark:border-white/10 pb-1.5">
+                  <span className="text-slate-500 dark:text-slate-400">SQL Activity Logs Table</span>
                   <span
                     className={`font-bold ${
-                      schemaStatus.activityLogsTable ? 'text-emerald-300' : 'text-amber-300'
+                      schemaStatus.activityLogsTable ? 'text-emerald-600 dark:text-emerald-300' : 'text-amber-600 dark:text-amber-300'
                     }`}
                   >
                     {schemaStatus.activityLogsTable ? 'Native Table Active' : 'Fallback Mode (Working)'}
                   </span>
                 </div>
-                <div className="flex justify-between border-b border-white/10 pb-1.5">
-                  <span className="text-slate-400">SQL Deleted Players Trash Table</span>
+                <div className="flex justify-between border-b border-slate-200 dark:border-white/10 pb-1.5">
+                  <span className="text-slate-500 dark:text-slate-400">SQL Deleted Players Trash Table</span>
                   <span
                     className={`font-bold ${
-                      schemaStatus.deletedTrashTable ? 'text-emerald-300' : 'text-amber-300'
+                      schemaStatus.deletedTrashTable ? 'text-emerald-600 dark:text-emerald-300' : 'text-amber-600 dark:text-amber-300'
                     }`}
                   >
                     {schemaStatus.deletedTrashTable ? 'Native Table Active' : 'Fallback Mode (Working)'}
                   </span>
                 </div>
                 <div className="flex justify-between pb-1">
-                  <span className="text-slate-400">SQL Device Sessions Table</span>
+                  <span className="text-slate-500 dark:text-slate-400">SQL Device Sessions Table</span>
                   <span
                     className={`font-bold ${
-                      schemaStatus.deviceSessionsTable ? 'text-emerald-300' : 'text-amber-300'
+                      schemaStatus.deviceSessionsTable ? 'text-emerald-600 dark:text-emerald-300' : 'text-amber-600 dark:text-amber-300'
                     }`}
                   >
                     {schemaStatus.deviceSessionsTable ? 'Native Table Active' : 'Fallback Mode (Working)'}
