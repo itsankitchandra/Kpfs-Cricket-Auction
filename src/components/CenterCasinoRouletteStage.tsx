@@ -1810,7 +1810,7 @@ export const CenterCasinoRouletteStage: React.FC<CenterCasinoRouletteStageProps>
               ? 'Roulette Spinning Live...'
               : phase === 'landed'
                 ? 'Player Selected...'
-                : 'Waiting for Roulette Handler to Spin'}
+                : 'Waiting for Admin to Spin'}
         </div>
       )}
     </div>

@@ -1,21 +1,21 @@
 export const SOUND_MASTER_GAIN = 1.0;
 
 export const SOUND_CUE_PEAKS = {
-  bidTickPrimary: 1.0,
-  bidTickHarmonic: 0.45,
-  timerWarning: 1.0,
-  soldThud: 1.0,
-  soldChimeNote: 0.85,
-  unsoldTone: 0.82,
-  rouletteTickPrimary: 1.0,
-  rouletteTickClick: 0.5,
-  casinoJackpotNote: 0.85,
-  welcomeChime: 0.95,
+  bidTickPrimary: 0.14,
+  bidTickHarmonic: 0.03,
+  timerWarning: 0.11,
+  soldThud: 0.32,
+  soldChimeNote: 0.16,
+  unsoldTone: 0.08,
+  rouletteTickPrimary: 0.11,
+  rouletteTickClick: 0.03,
+  casinoJackpotNote: 0.16,
+  welcomeChime: 0.055,
 } as const;
 
 /**
- * Web Audio API sound generator for broadcast auction cues at maximum clean output level.
- * Uses a master DynamicsCompressorNode limiter so loud layered chords never clip digitally.
+ * Web Audio API sound generator for broadcast auction cues.
+ * A master DynamicsCompressorNode limiter keeps layered chords from clipping.
  */
 class AuctionSoundEngine {
   private ctx: AudioContext | null = null;
@@ -255,7 +255,7 @@ class AuctionSoundEngine {
     });
   }
 
-  /** Max-volume stage transition chime used on the Welcome Stage screen. */
+  /** Stage transition chime used on the Welcome Stage screen. */
   playWelcomeChime(type: 'soft' | 'enter', enabled: boolean): void {
     if (!enabled) return;
     const audio = this.getContext();

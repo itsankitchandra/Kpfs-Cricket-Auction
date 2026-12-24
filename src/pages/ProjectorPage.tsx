@@ -18,14 +18,12 @@ import {
 import { auctionBackend } from '../services/backend';
 import {
   AuctionPublicState,
-  AuctionThemeId,
   PlayerRole,
   PlayerStatus,
   PublicBroadcastSnapshot,
   PublicTeamSummary,
 } from '../types/auction';
 import { KpfsLogo } from '../components/KpfsLogo';
-import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { useTheme } from '../context/ThemeContext';
 import { ProjectorStageView } from '../components/ProjectorThemes';
 import { PlayerAvatar } from '../components/PlayerAvatar';
@@ -68,9 +66,6 @@ export const ProjectorPage: React.FC = () => {
   useEffect(() => {
     setPlayersRenderLimit(120);
   }, [playerStatusFilter, playerRoleFilter, playerSearch, playersLayout]);
-
-  const searchParams = new URLSearchParams(window.location.search);
-  const queryTheme = searchParams.get('theme') as AuctionThemeId | null;
 
   const refreshInFlightRef = useRef(false);
   const queuedRefreshRef = useRef(false);
@@ -281,7 +276,7 @@ export const ProjectorPage: React.FC = () => {
   const { settings, counts, teams, players } = snapshot;
   const resolvedEventProfile = createEventProfile(settings.eventProfile, settings.auctionName);
   const activeWelcomeStyle = resolveConcreteWelcomeStyle(resolvedEventProfile);
-  const activeTheme = queryTheme ?? settings.auctionTheme;
+  const activeTheme = settings.auctionTheme;
   const activeRouletteTheme =
     resolvedEventProfile.rouletteTheme;
   const liveViewUrl = typeof window !== 'undefined' ? `${window.location.origin}/projector` : '';
@@ -368,7 +363,6 @@ export const ProjectorPage: React.FC = () => {
               </button>
             )}
 
-            <ThemeToggleButton />
 
             <button
               type="button"

@@ -20,16 +20,9 @@ function createParamRecorder(initial = 0) {
   };
 }
 
-test('SOUND_MASTER_GAIN and cue peak gains run at maximum clean broadcast levels', () => {
+test('cue peak gains stay at comfortable room levels', () => {
   assert.equal(SOUND_MASTER_GAIN, 1.0);
-  assert.equal(SOUND_CUE_PEAKS.bidTickPrimary, 1.0);
-  assert.equal(SOUND_CUE_PEAKS.timerWarning, 1.0);
-  assert.equal(SOUND_CUE_PEAKS.soldThud, 1.0);
-  assert.equal(SOUND_CUE_PEAKS.rouletteTickPrimary, 1.0);
-  assert.equal(SOUND_CUE_PEAKS.welcomeChime, 0.95);
-  assert.ok(SOUND_CUE_PEAKS.soldChimeNote >= 0.8);
-  assert.ok(SOUND_CUE_PEAKS.unsoldTone >= 0.8);
-  assert.ok(SOUND_CUE_PEAKS.casinoJackpotNote >= 0.8);
+  assert.ok(Object.values(SOUND_CUE_PEAKS).every((peak) => peak > 0 && peak <= 0.32));
 });
 
 test('soundEngine routes cues through compressor + master gain at 1.0 and respects muted toggle', () => {

@@ -166,7 +166,7 @@ function mapSettings(row: Record<string, unknown> | null): AuctionSettings {
     defaultBasePrice: Number(row.default_base_price ?? parsedRules.categories.Boys.basePrice),
     minSquadSize: Number(row.min_squad_size ?? DEFAULT_SETTINGS.minSquadSize),
     maxSquadSize: Number(row.max_squad_size ?? parsedRules.squadSize),
-    auctionTheme: (row.auction_theme as AuctionSettings['auctionTheme']) ?? 'classic',
+    auctionTheme: 'classic',
     overlayTheme: (row.overlay_theme as AuctionSettings['overlayTheme']) ?? 'ribbon',
     orderMode: (row.order_mode as AuctionSettings['orderMode']) ?? 'random',
     autoNextPlayer: Boolean(row.auto_next_player ?? false),

@@ -4,7 +4,6 @@ import { ArrowRight, Check, Shield, UserCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { KpfsLogo } from './KpfsLogo';
-import { ThemeToggleButton } from './ThemeToggleButton';
 import { useEventProfile } from '../utils/useEventProfile';
 
 const APPLE_ACCENTS = [
@@ -83,7 +82,6 @@ export const CaptainProfileSetupScreen: React.FC = () => {
   return (
     <div className="min-h-screen stadium-bg flex flex-col items-center justify-center px-4 py-10 relative">
       <div className="absolute top-5 right-5">
-        <ThemeToggleButton showLabel />
       </div>
 
       <motion.div

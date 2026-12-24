@@ -1,48 +1,38 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Award,
   BarChart3,
-  ClipboardList,
+  Copy,
   Gavel,
   LogOut,
   MonitorPlay,
-  Settings,
   ShieldCheck,
   Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { auctionBackend } from '../services/backend';
 import { AdminSnapshot, AdminTab, LobbyReadiness, Profile } from '../types/auction';
 import { syncDocumentTitle } from '../utils/auctionLogic';
 import { KpfsLogo } from '../components/KpfsLogo';
-import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { AdminStageTab } from './admin/AdminStageTab';
 
 const tabLoaders = {
-  dashboards: () => import('./admin/AdminDraftMatrixTab'),
   players: () => import('./admin/AdminPlayersTab'),
   bidders: () => import('./admin/AdminBiddersTab'),
   settings: () => import('./admin/AdminRulesResultsTab'),
-  event: () => import('./admin/AdminEventProfileTab'),
-  account: () => import('../components/AdminAccountControlPanel'),
 };
-const AdminDraftMatrixTab = React.lazy(() => tabLoaders.dashboards().then(m => ({ default: m.AdminDraftMatrixTab })));
 const AdminPlayersTab = React.lazy(() => tabLoaders.players().then(m => ({ default: m.AdminPlayersTab })));
 const AdminBiddersTab = React.lazy(() => tabLoaders.bidders().then(m => ({ default: m.AdminBiddersTab })));
 const AdminRulesResultsTab = React.lazy(() => tabLoaders.settings().then(m => ({ default: m.AdminRulesResultsTab })));
-const AdminEventProfileTab = React.lazy(() => tabLoaders.event().then(m => ({ default: m.AdminEventProfileTab })));
-const AdminAccountControlPanel = React.lazy(() => tabLoaders.account().then(m => ({ default: m.AdminAccountControlPanel })));
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'stage', label: 'Stage', icon: Gavel },
-  { id: 'dashboards', label: 'Boards', icon: ClipboardList },
   { id: 'players', label: 'Players', icon: Users },
   { id: 'bidders', label: 'Teams', icon: ShieldCheck },
   { id: 'settings', label: 'Rules', icon: BarChart3 },
-  { id: 'event', label: 'Event Profile', icon: Award },
 ];
 
 const EMPTY_READINESS: LobbyReadiness = {
@@ -67,7 +57,7 @@ export const AdminPortal: React.FC = () => {
   const [readiness, setReadiness] = useState<LobbyReadiness>(EMPTY_READINESS);
   const [realtimeOnlineIds, setRealtimeOnlineIds] = useState<string[]>([]);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [accountControlOpen, setAccountControlOpen] = useState(false);
+  const { showToast } = useToast();
 
   const refreshInFlightRef = useRef(false);
   const refreshStartedAtRef = useRef(0);
@@ -326,12 +316,7 @@ export const AdminPortal: React.FC = () => {
       <header className="no-print sticky top-0 z-40 border-b border-white/10 bg-[#060A14]/95 backdrop-blur-md">
         <div className="h-[2px] w-full kpfs-gradient" />
         <div className="flex w-full flex-wrap lg:flex-nowrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
-          <button
-            type="button"
-            onClick={() => setActiveTab('event')}
-            title="Edit Event Profile"
-            className="flex items-center gap-3 min-w-0 text-left group"
-          >
+          <div className="flex items-center gap-3 min-w-0 text-left">
             <div className="flex flex-col items-center gap-1 shrink-0">
               <div className="h-9 flex items-center rounded-xl border border-white/10 bg-white/[0.03] px-2.5 group-hover:border-[#0DC0E8]/45 transition">
                 <KpfsLogo
@@ -352,7 +337,7 @@ export const AdminPortal: React.FC = () => {
                 {bidderCount} Captains • {soldCount} Sold • {snapshot.players.length} Players
               </p>
             </div>
-          </button>
+          </div>
 
           <nav className="order-3 w-full lg:order-2 lg:w-auto flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-slate-950/80 px-1.5 py-1.5 overflow-x-auto">
             {ADMIN_TABS.map((tab) => {
@@ -391,7 +376,22 @@ export const AdminPortal: React.FC = () => {
               <span className="hidden xl:inline">Live Projector</span>
             </a>
 
-            <ThemeToggleButton />
+
+            <button
+              type="button"
+              onClick={() => {
+                const url = `${window.location.origin}/projector`;
+                navigator.clipboard.writeText(url).then(
+                  () => showToast('Projector link copied!', 'success'),
+                  () => showToast(url, 'info')
+                );
+              }}
+              className="h-9 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-bold text-slate-200 hover:bg-white/10"
+              title="Copy Projector Link"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Copy Link</span>
+            </button>
 
             <button
               type="button"
@@ -404,16 +404,6 @@ export const AdminPortal: React.FC = () => {
               ) : (
                 <VolumeX className="h-4 w-4 text-rose-400" />
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setAccountControlOpen(true)}
-              className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/5 text-slate-200 hover:border-[#0DC0E8]/50 hover:text-[#0DC0E8] hover:bg-white/10"
-              title="Account Control, Devices & System Logics"
-              aria-label="Open Account Control & Device Security Settings"
-            >
-              <Settings className="h-4 w-4" />
             </button>
 
             <button
@@ -445,33 +435,13 @@ export const AdminPortal: React.FC = () => {
                 onRefresh={refresh}
               />
             )}
-            {activeTab === 'dashboards' && (
-              <AdminDraftMatrixTab
-                snapshot={snapshot}
-                readiness={readiness}
-                realtimeOnlineIds={realtimeOnlineIds}
-                onRefresh={refresh}
-              />
-            )}
             {activeTab === 'players' && <AdminPlayersTab snapshot={snapshot} onRefresh={refresh} />}
             {activeTab === 'bidders' && <AdminBiddersTab snapshot={snapshot} onRefresh={refresh} />}
             {activeTab === 'settings' && <AdminRulesResultsTab snapshot={snapshot} onRefresh={refresh} />}
-            {activeTab === 'event' && <AdminEventProfileTab snapshot={snapshot} onRefresh={refresh} />}
           </React.Suspense>
         </ErrorBoundary>
       </main>
 
-      {accountControlOpen && (
-        <React.Suspense fallback={<div className="fixed inset-0 z-50 grid place-items-center bg-black/50">Loading settings...</div>}>
-          <AdminAccountControlPanel
-            open
-            onClose={() => setAccountControlOpen(false)}
-            snapshot={snapshot}
-            readiness={readiness}
-            onRefreshSnapshot={refresh}
-          />
-        </React.Suspense>
-      )}
 
     </div>
   );

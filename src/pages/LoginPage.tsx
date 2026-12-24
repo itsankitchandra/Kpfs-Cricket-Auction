@@ -13,7 +13,6 @@ import { useToast } from '../context/ToastContext';
 import { auctionBackend } from '../services/backend';
 import { InvitePreview } from '../types/auction';
 import { KpfsLogo } from '../components/KpfsLogo';
-import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { useEventProfile } from '../utils/useEventProfile';
 
 interface LoginPageProps {
@@ -69,7 +68,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ accessNotice = null }) => 
   return (
     <div className="min-h-screen stadium-bg flex flex-col items-center justify-center px-4 py-10 relative">
       <div className="absolute top-5 right-5">
-        <ThemeToggleButton showLabel />
       </div>
       <motion.div
         initial={{ opacity: 0, y: 12 }}

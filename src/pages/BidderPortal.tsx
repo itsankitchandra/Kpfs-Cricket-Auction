@@ -25,7 +25,6 @@ import { useToast } from '../context/ToastContext';
 import { auctionBackend } from '../services/backend';
 import { AuctionPublicState, LobbyReadiness, MyBidStatus, Player, UserSnapshot } from '../types/auction';
 import { KpfsLogo } from '../components/KpfsLogo';
-import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { TeamLogoBadge } from '../components/TeamLogoBadge';
 import { CaptainLobbyStatusCard } from '../components/CaptainLobbyStatusCard';
@@ -526,7 +525,6 @@ export const BidderPortal: React.FC = () => {
               <span className="hidden sm:inline">My Squad</span> ({myWonPlayers.length})
             </button>
 
-            <ThemeToggleButton />
 
             <button
               type="button"
