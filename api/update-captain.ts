@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { waitUntil } from '@vercel/functions';
 
 async function recordAuditEvent(
   supabaseAdmin: any,
@@ -256,10 +257,10 @@ export default async function handler(req: any, res: any) {
         return res.status(409).json({ error: 'Logo save not confirmed. Reload and retry.' });
       }
     }
-    await recordAuditEvent(supabaseAdmin, {
+    waitUntil(recordAuditEvent(supabaseAdmin, {
       actionType: 'CAPTAIN_UPDATED', category: 'captain', actorName, targetName: displayName,
       title: `Captain Updated — ${teamName}`, details: password ? 'Password updated' : 'Team logo updated',
-    });
+    }));
     return res.status(200).json({ ok: true, profile: hasLogoField ? { ...target, team_logo_url: nextTeamLogoUrl } : target });
   }
 
@@ -283,10 +284,11 @@ export default async function handler(req: any, res: any) {
   const nextRemaining = Math.max(0, nextTotal - spent);
 
   // 4. Enforce unique Email and Username against other profiles
-  const [emailCheck, usernameCheck, authResult] = await Promise.all([
-    email !== target.email ? supabaseAdmin.from('profiles').select('id').ilike('email', email).neq('id', userId).limit(1).maybeSingle() : null,
-    username !== target.username ? supabaseAdmin.from('profiles').select('id').ilike('username', username).neq('id', userId).limit(1).maybeSingle() : null,
-    supabaseAdmin.auth.admin.getUserById(userId),
+  const emailChanged = body.email !== undefined && email !== target.email;
+  const usernameChanged = body.username !== undefined && username !== target.username;
+  const [emailCheck, usernameCheck] = await Promise.all([
+    emailChanged ? supabaseAdmin.from('profiles').select('id').ilike('email', email).neq('id', userId).limit(1).maybeSingle() : null,
+    usernameChanged ? supabaseAdmin.from('profiles').select('id').ilike('username', username).neq('id', userId).limit(1).maybeSingle() : null,
   ]);
   if (emailCheck?.error || usernameCheck?.error) return res.status(503).json({ error: 'Account checks unavailable. Retry shortly.' });
   const emailConflict = emailCheck?.data;
@@ -298,98 +300,51 @@ export default async function handler(req: any, res: any) {
     return res.status(400).json({ error: `Username "@${username}" is already taken.` });
   }
 
-  // 5. Sync Supabase Auth credentials & metadata first (so Auth & Profiles never diverge); skipped when unchanged
-  const authUser = authResult.data?.user;
-  if (authResult.error || !authUser) {
-    return res.status(404).json({
-      error: authResult.error?.message || 'Matching Auth login record was not found for this Captain.',
+  // Supabase merges user_metadata. Only update fields the admin actually edited.
+  const nameChanged = body.displayName !== undefined && displayName !== target.display_name;
+  const teamChanged = body.teamName !== undefined && teamName !== target.team_name;
+  const authChanged = emailChanged || nameChanged || teamChanged || Boolean(password);
+  if (authChanged) {
+    const { error: authUpdateErr } = await supabaseAdmin.auth.admin.updateUserById(userId, {
+      ...(emailChanged ? { email, email_confirm: true } : {}),
+      ...(password ? { password } : {}),
+      ...(nameChanged || teamChanged ? { user_metadata: {
+        ...(nameChanged ? { display_name: displayName } : {}),
+        ...(teamChanged ? { team_name: teamName } : {}),
+      } } : {}),
     });
-  }
-
-  const meta = (authUser.user_metadata || {}) as Record<string, unknown>;
-  const authUpdates: {
-    email?: string;
-    password?: string;
-    email_confirm: boolean;
-    user_metadata: {
-      display_name: string;
-      team_name: string;
-      role: 'user';
-    };
-  } = {
-    email_confirm: true,
-    user_metadata: {
-      display_name: displayName,
-      team_name: teamName,
-      role: 'user',
-    },
-  };
-
-  if (authUser.email?.toLowerCase() !== email) {
-    authUpdates.email = email;
-  }
-  if (password.length > 0) {
-    authUpdates.password = password;
-  }
-
-  const authNeedsUpdate =
-    Boolean(authUpdates.email || authUpdates.password) ||
-    !authUser.email_confirmed_at ||
-    meta.display_name !== displayName ||
-    meta.team_name !== teamName ||
-    meta.role !== 'user';
-
-  if (authNeedsUpdate) {
-    const { error: authUpdateErr } = await supabaseAdmin.auth.admin.updateUserById(userId, authUpdates);
     if (authUpdateErr) {
       return res.status(400).json({ error: authUpdateErr.message });
     }
   }
 
-  // 6. Update public.profiles row (with seamless fallback if team_logo_url migration hasn't run yet)
-  const baseProfileUpdate: Record<string, unknown> = {
-    email,
-    username,
-    display_name: displayName,
-    team_name: teamName,
-    team_code: teamCode,
-    team_color: teamColor,
-    ...(nextTotal !== oldTotal ? { total_purse: nextTotal, remaining_purse: nextRemaining } : {}),
-    approved,
-  };
-  const payloadWithLogo =
-    hasLogoField ? { ...baseProfileUpdate, team_logo_url: nextTeamLogoUrl } : baseProfileUpdate;
-
-  let { data: updatedProfile, error: profErr } = await supabaseAdmin
-    .from('profiles')
-    .update(payloadWithLogo)
-    .eq('id', userId)
-    .select('*')
-    .single();
-
-  let logoFallbackNeeded = false;
-  if (profErr && /team_logo_url/i.test(profErr.message)) {
-    const retry = await supabaseAdmin
-      .from('profiles')
-      .update(baseProfileUpdate)
-      .eq('id', userId)
-      .select('*')
-      .single();
-    updatedProfile = retry.data;
-    profErr = retry.error;
-    if (!profErr && hasLogoField) {
-      logoFallbackNeeded = true;
-      if (updatedProfile) {
-        (updatedProfile as Record<string, unknown>).team_logo_url = nextTeamLogoUrl ?? null;
-      }
-    }
-  } else if (!profErr && hasLogoField) {
-    // Keep fallback marker clean once native column succeeds
-    logoFallbackNeeded = true;
+  const patch: Record<string, unknown> = {};
+  if (emailChanged) patch.email = email;
+  if (usernameChanged) patch.username = username;
+  if (nameChanged) patch.display_name = displayName;
+  if (teamChanged) patch.team_name = teamName;
+  if (body.teamCode !== undefined && teamCode !== target.team_code) patch.team_code = teamCode;
+  if (body.teamColor !== undefined && teamColor !== target.team_color) patch.team_color = teamColor;
+  if (approved !== Boolean(target.approved)) patch.approved = approved;
+  if (hasLogoField && 'team_logo_url' in target) patch.team_logo_url = nextTeamLogoUrl;
+  if (nextTotal !== oldTotal) {
+    patch.total_purse = nextTotal;
+    patch.remaining_purse = nextRemaining;
   }
 
-  if (profErr || !updatedProfile) {
-    return res.status(400).json({ error: profErr?.message || 'Failed updating Captain profile.' });
+  let updatedProfile = target;
+  if (Object.keys(patch).length) {
+    let query = supabaseAdmin.from('profiles').update(patch).eq('id', userId).eq('role', 'user');
+    // A sale between reading the profile and saving must not be undone by a purse edit.
+    if (nextTotal !== oldTotal) query = query.eq('total_purse', oldTotal).eq('remaining_purse', oldRemaining);
+    const { data, error } = await query.select('*').maybeSingle();
+    if (error || !data) {
+      const reason = error?.message || 'Captain changed during save. Reload and retry.';
+      return res.status(409).json({ error: authChanged ? `Login updated, profile not confirmed. ${reason}` : reason });
+    }
+    updatedProfile = data;
+  } else if (!hasLogoField && !authChanged) {
+    return res.status(200).json({ ok: true, profile: target });
   }
 
   const changeNotes: string[] = [];
@@ -401,27 +356,20 @@ export default async function handler(req: any, res: any) {
   }
 
   // The fallback audit and logo markers share the same row. Never write them concurrently.
-  if (logoFallbackNeeded) {
+  if (hasLogoField) {
     try {
       await persistFallbackTeamLogo(supabaseAdmin, userId, nextTeamLogoUrl ?? null);
+      updatedProfile = { ...updatedProfile, team_logo_url: nextTeamLogoUrl };
     } catch {
       return res.status(409).json({ error: 'Profile saved but logo not confirmed. Reload before retrying.' });
     }
   }
-  await Promise.all([
-    (async () => {
-      const { data: stateRow } = await supabaseAdmin
-        .from('auction_state')
-        .select('highest_bidder_id')
-        .eq('id', 1)
-        .maybeSingle();
-      if (stateRow?.highest_bidder_id === userId) {
-        await supabaseAdmin
-          .from('auction_state')
-          .update({ updated_at: new Date().toISOString() })
-          .eq('id', 1);
-      }
-    })(),
+  // Neither the audit trail nor the broadcast refresh is the source of truth for this save.
+  waitUntil(Promise.allSettled([
+    nameChanged || teamChanged || patch.team_color || patch.team_code
+      ? supabaseAdmin.from('auction_state').update({ updated_at: new Date().toISOString() })
+          .eq('id', 1).eq('highest_bidder_id', userId)
+      : null,
     recordAuditEvent(supabaseAdmin, {
       actionType: 'CAPTAIN_UPDATED',
       category: 'captain',
@@ -430,7 +378,7 @@ export default async function handler(req: any, res: any) {
       actorName,
       targetName: `${displayName} (${teamName})`,
     }),
-  ]);
+  ]));
 
   return res.status(200).json({ ok: true, profile: updatedProfile });
 }

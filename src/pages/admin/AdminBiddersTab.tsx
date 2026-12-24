@@ -29,6 +29,7 @@ import {
   ProvisionedCaptainResult,
 } from '../../types/auction';
 import { auctionBackend } from '../../services/backend';
+import type { UpdateCaptainInput } from '../../services/auctionBackend';
 import { useToast } from '../../context/ToastContext';
 import { PlayerAvatar } from '../../components/PlayerAvatar';
 import { TeamLogoBadge } from '../../components/TeamLogoBadge';
@@ -284,29 +285,31 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
       return;
     }
 
+    const original = editingBidder;
+    const changes: UpdateCaptainInput = { userId: original.id };
+    if (editDisplayName.trim() !== original.displayName.trim()) changes.displayName = editDisplayName.trim();
+    if (editEmail.trim().toLowerCase() !== original.email.trim().toLowerCase()) changes.email = editEmail.trim().toLowerCase();
+    if (editUsername.trim() !== (original.username || original.email.split('@')[0])) changes.username = editUsername.trim();
+    if (editTeamName.trim() !== original.teamName.trim()) changes.teamName = editTeamName.trim();
+    if (editTeamCode.trim().toUpperCase() !== original.teamCode.toUpperCase()) changes.teamCode = editTeamCode.trim().toUpperCase();
+    if (editTeamColor !== (original.teamColor || '#0DC0E8')) changes.teamColor = editTeamColor;
+    if (editTeamLogoUrl !== (original.teamLogoUrl ?? null)) changes.teamLogoUrl = editTeamLogoUrl;
+    if (parsedPurse !== original.totalPurse) changes.totalPurse = parsedPurse;
+    if (editApproved !== original.approved) changes.approved = editApproved;
+    const profileChanged = Object.keys(changes).length > 1;
+    if (cleanPassword) changes.password = cleanPassword;
+    if (!profileChanged && !cleanPassword) {
+      setEditingBidder(null);
+      showToast('No changes to save.', 'success');
+      return;
+    }
+
     setEditSaving(true);
     setEditError(null);
     try {
-      const passwordOnly = cleanPassword && editDisplayName === editingBidder.displayName &&
-        editEmail === editingBidder.email && editUsername === (editingBidder.username || editingBidder.email.split('@')[0]) &&
-        editTeamName === editingBidder.teamName && editTeamCode === editingBidder.teamCode &&
-        editTeamColor === (editingBidder.teamColor || '#0DC0E8') && editTeamLogoUrl === (editingBidder.teamLogoUrl ?? null) &&
-        parsedPurse === editingBidder.totalPurse && editApproved === editingBidder.approved;
-      await auctionBackend.updateCaptain(passwordOnly ? { userId: editingBidder.id, password: cleanPassword } : {
-        userId: editingBidder.id,
-        displayName: editDisplayName.trim(),
-        email: editEmail.trim().toLowerCase(),
-        username: editUsername.trim(),
-        password: cleanPassword || undefined,
-        teamName: editTeamName.trim(),
-        teamCode: editTeamCode.trim().toUpperCase(),
-        teamColor: editTeamColor,
-        ...(editTeamLogoUrl !== (editingBidder.teamLogoUrl ?? null) ? { teamLogoUrl: editTeamLogoUrl } : {}),
-        totalPurse: parsedPurse,
-        approved: editApproved,
-      });
+      await auctionBackend.updateCaptain(changes);
       setEditPassword('');
-      if (!passwordOnly) void onRefresh().catch(() => {});
+      if (profileChanged) void onRefresh().catch(() => {});
       showToast(
         `Updated ${editDisplayName.trim()} (${editTeamName.trim()})${cleanPassword ? ' & password reset' : ''}!`,
         'success'
@@ -1152,7 +1155,8 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
         }
       >
         {editingBidder && (
-          <form id="edit-captain-form" onSubmit={handleSaveCaptainEdit} autoComplete="off" className="space-y-3.5">
+          <form id="edit-captain-form" onSubmit={handleSaveCaptainEdit} autoComplete="off">
+            <fieldset disabled={editSaving} className="min-w-0 space-y-3.5">
             {editError && (
               <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-200">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400 mt-0.5" />
@@ -1390,6 +1394,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                 )}
               </div>
             </div>
+            </fieldset>
           </form>
         )}
       </ModalPortal>

@@ -1613,7 +1613,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
     await this.callAdminApi('/api/delete-captain', { userId });
   }
 
-  async updateCaptain(input: UpdateCaptainInput | { userId: string; password: string }): Promise<Profile> {
+  async updateCaptain(input: UpdateCaptainInput): Promise<Profile> {
     const json = await this.callAdminApi<{ ok?: boolean; profile?: Record<string, unknown> }>(
       '/api/update-captain',
       input

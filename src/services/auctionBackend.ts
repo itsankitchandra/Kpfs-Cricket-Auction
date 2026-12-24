@@ -131,16 +131,16 @@ export interface CreateBidderInput {
 
 export interface UpdateCaptainInput {
   userId: string;
-  displayName: string;
-  email: string;
+  displayName?: string;
+  email?: string;
   username?: string;
   password?: string;
-  teamName: string;
+  teamName?: string;
   teamCode?: string;
   teamColor?: string;
   teamLogoUrl?: string | null;
-  totalPurse: number;
-  approved: boolean;
+  totalPurse?: number;
+  approved?: boolean;
 }
 
 export interface LiveRealtimeHandlers {
@@ -236,7 +236,7 @@ export interface AuctionBackendAdapter {
   rejectPlayerRegistration(regId: string): Promise<void>;
   deletePlayerRegistrations(regIds: string[]): Promise<void>;
   deleteCaptain(userId: string): Promise<void>;
-  updateCaptain(input: UpdateCaptainInput | { userId: string; password: string }): Promise<Profile>;
+  updateCaptain(input: UpdateCaptainInput): Promise<Profile>;
   /** Replaces only the team logo; every other Captain field stays as stored. */
   updateCaptainLogo(userId: string, teamLogoUrl: string): Promise<void>;
   updateBidderProfile(userId: string, updates: Partial<Profile>): Promise<void>;
