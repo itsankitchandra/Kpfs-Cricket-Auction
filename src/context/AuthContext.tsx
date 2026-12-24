@@ -7,6 +7,8 @@ interface AuthContextValue {
   profile: Profile | null;
   loading: boolean;
   isConfigured: boolean;
+  deviceRevokedMessage: string | null;
+  clearDeviceRevokedMessage: () => void;
   signIn: (identifier: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -23,6 +25,11 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [deviceRevokedMessage, setDeviceRevokedMessage] = useState<string | null>(null);
+
+  const clearDeviceRevokedMessage = useCallback(() => {
+    setDeviceRevokedMessage(null);
+  }, []);
 
   const refreshProfile = useCallback(async () => {
     if (!isSupabaseConfigured) {
@@ -58,7 +65,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [refreshProfile]);
 
+  // Track active device session and automatically sign out this device if Admin revokes it
+  useEffect(() => {
+    if (!isSupabaseConfigured || !profile?.id) return undefined;
+
+    let cancelled = false;
+    const checkDeviceHeartbeat = async () => {
+      if (cancelled) return;
+      const portal =
+        typeof window !== 'undefined' ? window.location.pathname || '/' : '/';
+      const res = await auctionBackend.heartbeatDeviceSession(portal);
+      if (res.revoked && !cancelled) {
+        setDeviceRevokedMessage(
+          'Access for this device was revoked by Account Security Admin. Sign in again if authorized.'
+        );
+        await auctionBackend.signOut().catch(() => {});
+        if (typeof window !== 'undefined') {
+          window.history.replaceState(null, '', '/');
+        }
+        setProfile(null);
+      }
+    };
+
+    void checkDeviceHeartbeat();
+    const timer = window.setInterval(() => {
+      void checkDeviceHeartbeat();
+    }, 12000);
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void checkDeviceHeartbeat();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, [profile?.id]);
+
   const signIn = useCallback(async (identifier: string, password: string) => {
+    setDeviceRevokedMessage(null);
     const loggedIn = await auctionBackend.signIn(identifier, password);
     setProfile(loggedIn);
   }, []);
@@ -93,6 +143,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         profile,
         loading,
         isConfigured: isSupabaseConfigured,
+        deviceRevokedMessage,
+        clearDeviceRevokedMessage,
         signIn,
         signOut,
         refreshProfile,

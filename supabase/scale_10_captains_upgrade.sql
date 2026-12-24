@@ -738,5 +738,68 @@ with check (public.is_admin());
 grant select, insert on public.activity_logs to authenticated;
 grant all on public.activity_logs to service_role;
 
+-- 8. Soft-Delete Trash Bin for Players Pool (1-click restore with photo, Emp ID & stats)
+create table if not exists public.deleted_players_trash (
+  id uuid primary key default gen_random_uuid(),
+  original_player_id uuid,
+  name text not null,
+  employee_id text,
+  role text not null default 'Batter',
+  category text not null default 'Boys',
+  tier text not null default 'Set 1',
+  base_price numeric not null default 5000,
+  photo_url text,
+  country text default 'India',
+  stats jsonb not null default '{}'::jsonb,
+  deleted_by text,
+  deleted_at timestamptz not null default now()
+);
+
+create index if not exists idx_deleted_players_trash_deleted_at
+  on public.deleted_players_trash (deleted_at desc);
+
+alter table public.deleted_players_trash enable row level security;
+
+drop policy if exists "Admin full access deleted_players_trash" on public.deleted_players_trash;
+create policy "Admin full access deleted_players_trash"
+on public.deleted_players_trash for all
+using (public.is_admin())
+with check (public.is_admin());
+
+grant all on public.deleted_players_trash to authenticated, service_role;
+
+-- 9. Per-Device Session Tracking & Granular Device Revocation
+create table if not exists public.device_sessions (
+  device_session_id text primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  email text not null,
+  display_name text not null,
+  role text not null,
+  team_name text,
+  browser text not null default 'Browser',
+  os text not null default 'Unknown OS',
+  device_type text not null default 'Desktop',
+  ip_address text,
+  portal text,
+  revoked boolean not null default false,
+  revoked_at timestamptz,
+  revoked_by text,
+  first_seen_at timestamptz not null default now(),
+  last_active_at timestamptz not null default now()
+);
+
+create index if not exists idx_device_sessions_user_active
+  on public.device_sessions (user_id, last_active_at desc);
+
+alter table public.device_sessions enable row level security;
+
+drop policy if exists "Admin full access device_sessions" on public.device_sessions;
+create policy "Admin full access device_sessions"
+on public.device_sessions for all
+using (public.is_admin())
+with check (public.is_admin());
+
+grant all on public.device_sessions to authenticated, service_role;
+
 revoke all on function public.spin_casino_roulette(text, text, boolean, uuid[]) from public, anon;
 grant execute on function public.spin_casino_roulette(text, text, boolean, uuid[]) to authenticated, service_role;

@@ -165,13 +165,17 @@ export default async function handler(req: any, res: any) {
 
   const { data: callerProfile, error: callerErr } = await supabaseAdmin
     .from('profiles')
-    .select('role')
+    .select('role, display_name, email')
     .eq('id', userData.user.id)
     .single();
 
   if (callerErr || !callerProfile || callerProfile.role !== 'admin') {
     return res.status(403).json({ error: 'Only Admins can update Captain accounts.' });
   }
+
+  const actorName = callerProfile.display_name
+    ? `${callerProfile.display_name} (${userData.user.email || callerProfile.email || ''})`
+    : String(userData.user.email || 'Admin Host');
 
   let body: UpdateCaptainRequestBody;
   try {
@@ -394,7 +398,7 @@ export default async function handler(req: any, res: any) {
     category: 'captain',
     title: `Captain Updated — ${teamName}`,
     details: `${displayName} (${teamName} [${teamCode}])${changeNotes.length ? ` • ${changeNotes.join(', ')}` : ' profile edited'}.`,
-    actorName: 'Admin Host',
+    actorName,
     targetName: `${displayName} (${teamName})`,
   });
 

@@ -36,6 +36,7 @@ export interface EventProfile {
   managedBy: string;
   logoUrl?: string;
   teamLogos?: Record<string, string>;
+  registrationsOpen?: boolean;
   welcomeStyle?: WelcomeAnimationStyle;
   welcomeAutoIndex?: number;
   welcomeAutoUpdatedAt?: string | null;
@@ -54,6 +55,7 @@ export const DEFAULT_EVENT_PROFILE: EventProfile = {
   eventName: 'KPFS PREMIERE LEAGUE 2027',
   subtitle: 'Live Cricket Player Auction',
   managedBy: 'Kalpa Prisha Fund Services (KPFS)',
+  registrationsOpen: true,
   welcomeStyle: DEFAULT_WELCOME_STYLE,
   welcomeAutoIndex: 0,
   welcomeAutoUpdatedAt: null,
@@ -138,6 +140,7 @@ export function createEventProfile(
     ...(cleanTeamLogos && Object.keys(cleanTeamLogos).length > 0
       ? { teamLogos: cleanTeamLogos }
       : {}),
+    registrationsOpen: raw?.registrationsOpen === false ? false : true,
     welcomeStyle,
     welcomeAutoIndex,
     welcomeAutoUpdatedAt: raw?.welcomeAutoUpdatedAt ?? null,

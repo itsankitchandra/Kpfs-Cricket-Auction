@@ -7,12 +7,14 @@ import {
   Copy,
   Edit3,
   FileSpreadsheet,
+  Lock,
   Mail,
   Plus,
   RotateCcw,
   Search,
   Send,
   Trash2,
+  Unlock,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -40,6 +42,7 @@ import {
   findDuplicatePlayerGroups,
   normalizeEmployeeId,
 } from '../../utils/duplicatePlayers';
+import { createEventProfile } from '../../utils/auctionLogic';
 import { exportPlayersPoolExcel } from '../../utils/playersExport';
 
 interface AdminPlayersTabProps {
@@ -313,6 +316,36 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   const [invName, setInvName] = useState('');
   const [invEmail, setInvEmail] = useState('');
   const [inviting, setInviting] = useState(false);
+  const [togglingCutoff, setTogglingCutoff] = useState(false);
+
+  const resolvedEventProfile = createEventProfile(settings.eventProfile, settings.auctionName);
+  const registrationsOpen = resolvedEventProfile.registrationsOpen !== false;
+
+  const handleToggleRegistrationsCutoff = async () => {
+    if (togglingCutoff) return;
+    setTogglingCutoff(true);
+    const nextOpen = !registrationsOpen;
+    try {
+      await auctionBackend.updateSettings({
+        ...settings,
+        eventProfile: {
+          ...resolvedEventProfile,
+          registrationsOpen: nextOpen,
+        },
+      });
+      await onRefresh();
+      showToast(
+        nextOpen
+          ? 'Player Registration Portal is now OPEN for new registrations.'
+          : 'Player Registration Portal is now CLOSED (cutoff active).',
+        nextOpen ? 'success' : 'warning'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed updating registration status.', 'error');
+    } finally {
+      setTogglingCutoff(false);
+    }
+  };
 
   const playerPortalUrl = `${window.location.origin}/player-registration`;
   const pendingRegs = useMemo(
@@ -768,14 +801,44 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setInviteOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-extrabold uppercase text-emerald-300 hover:bg-emerald-500/25"
-          >
-            <Mail className="h-3.5 w-3.5" />
-            Invite Player
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={togglingCutoff}
+              onClick={() => void handleToggleRegistrationsCutoff()}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold uppercase transition disabled:opacity-50 ${
+                registrationsOpen
+                  ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                  : 'border-rose-500/45 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+              }`}
+              title={
+                registrationsOpen
+                  ? 'Click to Close /player-registration'
+                  : 'Click to Re-open /player-registration'
+              }
+            >
+              {registrationsOpen ? (
+                <>
+                  <Unlock className="h-3.5 w-3.5" />
+                  Registrations: Open
+                </>
+              ) : (
+                <>
+                  <Lock className="h-3.5 w-3.5" />
+                  Registrations: Closed
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setInviteOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-extrabold uppercase text-emerald-300 hover:bg-emerald-500/25"
+            >
+              <Mail className="h-3.5 w-3.5" />
+              Invite Player
+            </button>
+          </div>
         </div>
 
         <div className="glass-card rounded-2xl border border-[#0DC0E8]/35 p-5 space-y-4">
@@ -1134,14 +1197,44 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
               </span>
             )}
           </button>
-          <button
-            type="button"
-            onClick={() => setInviteOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-extrabold uppercase text-emerald-300 hover:bg-emerald-500/25"
-          >
-            <Mail className="h-3.5 w-3.5" />
-            Invite Player
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={togglingCutoff}
+              onClick={() => void handleToggleRegistrationsCutoff()}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold uppercase transition disabled:opacity-50 ${
+                registrationsOpen
+                  ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                  : 'border-rose-500/45 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+              }`}
+              title={
+                registrationsOpen
+                  ? 'Click to Close /player-registration'
+                  : 'Click to Re-open /player-registration'
+              }
+            >
+              {registrationsOpen ? (
+                <>
+                  <Unlock className="h-3.5 w-3.5" />
+                  Registrations: Open
+                </>
+              ) : (
+                <>
+                  <Lock className="h-3.5 w-3.5" />
+                  Registrations: Closed
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setInviteOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-extrabold uppercase text-emerald-300 hover:bg-emerald-500/25"
+            >
+              <Mail className="h-3.5 w-3.5" />
+              Invite Player
+            </button>
+          </div>
           <button
             type="button"
             onClick={openAdd}

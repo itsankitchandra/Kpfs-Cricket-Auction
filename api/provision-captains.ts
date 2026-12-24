@@ -257,7 +257,7 @@ export default async function handler(req: any, res: any) {
 
   const { data: callerProfile, error: callerErr } = await supabaseAdmin
     .from('profiles')
-    .select('role')
+    .select('role, display_name, email')
     .eq('id', userData.user.id)
     .single();
 
@@ -266,6 +266,10 @@ export default async function handler(req: any, res: any) {
       error: callerErr ? `Admin check failed: ${callerErr.message}` : 'Only Admins can provision invited Captains.',
     });
   }
+
+  const actorName = callerProfile.display_name
+    ? `${callerProfile.display_name} (${userData.user.email || callerProfile.email || ''})`
+    : String(userData.user.email || 'Admin Host');
 
   let body: ProvisionRequestBody;
   try {
@@ -664,7 +668,7 @@ export default async function handler(req: any, res: any) {
           ? `Captain Invited — ${provisioned[0].teamName}`
           : `Invited ${provisioned.length} Captains`,
       details: `${preview}${provisioned.length > 5 ? ` +${provisioned.length - 5} more` : ''}${totalPlayersAdded > 0 ? ` • Added ${totalPlayersAdded} roster player(s)` : ''}.`,
-      actorName: 'Admin Host',
+      actorName,
       targetName:
         provisioned.length === 1
           ? `${provisioned[0].captainName} (${provisioned[0].teamName})`

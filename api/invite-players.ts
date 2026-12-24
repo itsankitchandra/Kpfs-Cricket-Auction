@@ -131,13 +131,17 @@ export default async function handler(req: any, res: any) {
 
   const { data: callerProfile, error: callerErr } = await supabaseAdmin
     .from('profiles')
-    .select('role')
+    .select('role, display_name, email')
     .eq('id', userData.user.id)
     .single();
 
   if (callerErr || !callerProfile || callerProfile.role !== 'admin') {
     return res.status(403).json({ error: 'Only Admins can send Player Portal invitations.' });
   }
+
+  const actorName = callerProfile.display_name
+    ? `${callerProfile.display_name} (${userData.user.email || callerProfile.email || ''})`
+    : String(userData.user.email || 'Admin Host');
 
   let body: InvitePlayersBody;
   try {
@@ -317,7 +321,7 @@ export default async function handler(req: any, res: any) {
       category: 'registration',
       title: `Invited ${results.length} Player(s) to Register`,
       details: `Sent player registration invite(s) to: ${namesPreview}${results.length > 6 ? ` +${results.length - 6} more` : ''}.`,
-      actorName: 'Admin Host',
+      actorName,
       targetName: results.length === 1 ? results[0].name : `${results.length} players`,
     });
   }

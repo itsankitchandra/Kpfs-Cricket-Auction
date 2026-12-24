@@ -5,6 +5,8 @@ import {
   AuctionPublicState,
   AuctionSettings,
   BidRecord,
+  DeletedPlayerTrashItem,
+  DeviceSessionRecord,
   EventProfile,
   InvitedPlayerResult,
   InvitePreview,
@@ -15,8 +17,10 @@ import {
   Profile,
   ProvisionedCaptainResult,
   PublicBroadcastSnapshot,
+  RegistrationDuplicateCheck,
   RouletteOperatorSnapshot,
   RouletteSlotItem,
+  UserRole,
   UserSnapshot,
   WelcomeAutoCycleResult,
 } from '../types/auction';
@@ -160,6 +164,36 @@ export interface AuctionBackendAdapter {
   // Admin APIs
   fetchAdminSnapshot(): Promise<AdminSnapshot>;
   fetchActivityLogs(): Promise<ActivityLogEntry[]>;
+  fetchDeletedPlayersTrash(): Promise<DeletedPlayerTrashItem[]>;
+  restoreDeletedPlayer(trashId: string): Promise<void>;
+  purgeDeletedPlayer(trashId: string): Promise<void>;
+  emptyDeletedPlayersTrash(): Promise<void>;
+  heartbeatDeviceSession(portal: string): Promise<{ revoked: boolean }>;
+  fetchAdminSecurityOverview(): Promise<{
+    devices: DeviceSessionRecord[];
+    accounts: Profile[];
+    schemaStatus: {
+      deviceSessionsTable: boolean;
+      activityLogsTable: boolean;
+      deletedTrashTable: boolean;
+    };
+  }>;
+  revokeDeviceSession(deviceSessionId: string): Promise<void>;
+  restoreDeviceSession(deviceSessionId: string): Promise<void>;
+  revokeAllUserSessions(userId: string, suspendAccount?: boolean): Promise<void>;
+  updateAccountSecurity(input: {
+    userId: string;
+    displayName: string;
+    email: string;
+    password?: string;
+    approved: boolean;
+  }): Promise<void>;
+  createStaffAccount(input: {
+    displayName: string;
+    email: string;
+    password: string;
+    role: Extract<UserRole, 'admin' | 'roulette'>;
+  }): Promise<void>;
   fetchAdminLiveFeed(): Promise<{ stage: AuctionAdminState; bids: BidRecord[] }>;
   subscribeAdmin(onUpdate: () => void, handlers?: AdminRealtimeHandlers): () => void;
   startBidding(): Promise<void>;
@@ -222,6 +256,7 @@ export interface AuctionBackendAdapter {
   fetchPublicBroadcastSnapshot(): Promise<PublicBroadcastSnapshot>;
   advanceWelcomeAutoTheme(reason: 'enter' | 'interval'): Promise<WelcomeAutoCycleResult>;
   subscribePublicBroadcast(onUpdate: () => void, onStageChange?: (stage: AuctionPublicState) => void): () => void;
+  checkRegistrationEmployeeId(employeeId: string): Promise<RegistrationDuplicateCheck>;
   registerPublicPlayer(input: PublicPlayerRegistrationInput): Promise<void>;
 
   // User (Bidder) Anonymous APIs

@@ -54,6 +54,48 @@ export interface ActivityLogEntry {
   createdAt: string;
 }
 
+export interface DeletedPlayerTrashItem {
+  id: string;
+  originalPlayerId?: string;
+  name: string;
+  employeeId?: string;
+  role: PlayerRole;
+  category: PlayerCategory;
+  tier: string;
+  basePrice: number;
+  photoUrl?: string | null;
+  country?: string;
+  stats?: PlayerStats;
+  deletedBy?: string;
+  deletedAt: string;
+}
+
+export interface DeviceSessionRecord {
+  deviceSessionId: string;
+  userId: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  teamName?: string;
+  browser: string;
+  os: string;
+  deviceType: string;
+  ipAddress?: string;
+  portal?: string;
+  firstSeenAt: string;
+  lastActiveAt: string;
+  revoked: boolean;
+  revokedAt?: string;
+  revokedBy?: string;
+}
+
+export interface RegistrationDuplicateCheck {
+  exists: boolean;
+  where?: 'pending' | 'approved' | 'rejected' | 'pool';
+  matchedName?: string;
+  employeeId?: string;
+}
+
 export interface WelcomeAutoCycleResult {
   advanced: boolean;
   mode: 'auto' | 'fixed';

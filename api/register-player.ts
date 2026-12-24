@@ -24,10 +24,61 @@ const LEGACY_ROLES = new Set(['Batter', 'Bowler', 'All-Rounder', 'Wicketkeeper']
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_PHOTO_CHARS = 900_000;
 
+function normalizeEmpId(raw: unknown): string | null {
+  const s = String(raw ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toUpperCase();
+  return s || null;
+}
+
+async function checkEmployeeIdDuplicate(supabaseAdmin: any, cleanEmpId: string) {
+  const [{ data: regRows }, { data: poolRows }] = await Promise.all([
+    supabaseAdmin
+      .from('player_registrations')
+      .select('id, name, employee_id, status, source')
+      .not('employee_id', 'is', null)
+      .limit(5000),
+    supabaseAdmin
+      .from('players')
+      .select('id, name, employee_id, status')
+      .not('employee_id', 'is', null)
+      .limit(5000),
+  ]);
+
+  const matchedPool = (poolRows ?? []).find(
+    (p: any) => normalizeEmpId(p.employee_id) === cleanEmpId
+  );
+  if (matchedPool) {
+    return {
+      exists: true as const,
+      where: 'pool' as const,
+      matchedName: String(matchedPool.name ?? ''),
+      employeeId: cleanEmpId,
+    };
+  }
+
+  const matchedReg = (regRows ?? []).find(
+    (r: any) =>
+      normalizeEmpId(r.employee_id) === cleanEmpId &&
+      (r.status === 'pending' || r.status === 'approved')
+  );
+  if (matchedReg) {
+    return {
+      exists: true as const,
+      where: matchedReg.status === 'approved' ? ('approved' as const) : ('pending' as const),
+      matchedName: String(matchedReg.name ?? ''),
+      employeeId: cleanEmpId,
+    };
+  }
+
+  return { exists: false as const };
+}
+
 export default async function handler(req: any, res: any) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
 
-  if (req.method !== 'POST') {
+  if (req.method !== 'GET' && req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
@@ -35,6 +86,42 @@ export default async function handler(req: any, res: any) {
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!supabaseUrl || !serviceRoleKey) {
     return res.status(500).json({ error: 'Server missing Supabase service configuration.' });
+  }
+
+  const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  if (req.method === 'GET') {
+    const cleanEmpId = normalizeEmpId(req.query?.employeeId);
+    if (!cleanEmpId) {
+      return res.status(200).json({ exists: false });
+    }
+    const check = await checkEmployeeIdDuplicate(supabaseAdmin, cleanEmpId).catch(() => ({
+      exists: false as const,
+    }));
+    return res.status(200).json(check);
+  }
+
+  // Enforce Admin cutoff toggle on registrations
+  const { data: settingsRow } = await supabaseAdmin
+    .from('auction_settings')
+    .select('sponsors')
+    .eq('id', 1)
+    .maybeSingle();
+  const rawSponsors = Array.isArray(settingsRow?.sponsors) ? settingsRow.sponsors : [];
+  const eventMarker = rawSponsors.find((s: any) => s?.id === '__kpfs_event_profile__');
+  if (eventMarker?.name) {
+    try {
+      const parsedEvent = JSON.parse(eventMarker.name);
+      if (parsedEvent?.registrationsOpen === false) {
+        return res.status(403).json({
+          error: 'Player registrations are currently closed by the Admin Host.',
+        });
+      }
+    } catch {
+      // Allow open default
+    }
   }
 
   let body: RegisterPlayerBody;
@@ -47,7 +134,7 @@ export default async function handler(req: any, res: any) {
   const cleanName = String(body.name ?? '').trim();
   const cleanEmail = String(body.email ?? '').trim().toLowerCase();
   const cleanPhone = String(body.phone ?? '').trim() || null;
-  const cleanEmpId = String(body.employeeId ?? '').trim().toUpperCase() || null;
+  const cleanEmpId = normalizeEmpId(body.employeeId);
   const cleanRole = VALID_ROLES.has(String(body.role ?? ''))
     ? String(body.role)
     : 'Batter';
@@ -74,9 +161,22 @@ export default async function handler(req: any, res: any) {
     });
   }
 
-  const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  if (cleanEmpId) {
+    const dupCheck = await checkEmployeeIdDuplicate(supabaseAdmin, cleanEmpId).catch(() => ({
+      exists: false as const,
+    }));
+    if (dupCheck.exists) {
+      const placeLabel =
+        dupCheck.where === 'pool'
+          ? 'already in the Players Pool'
+          : dupCheck.where === 'approved'
+            ? 'already Approved'
+            : 'already pending approval';
+      return res.status(409).json({
+        error: `KPFS Employee ID ${cleanEmpId} is ${placeLabel}${dupCheck.matchedName ? ` (${dupCheck.matchedName})` : ''}.`,
+      });
+    }
+  }
 
   // Match pending invite row for same email, or identical same-person pending re-submission
   const { data: pendingMatches } = await supabaseAdmin

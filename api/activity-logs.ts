@@ -115,13 +115,17 @@ export default async function handler(req: any, res: any) {
 
   const { data: callerProfile } = await supabaseAdmin
     .from('profiles')
-    .select('role, display_name')
+    .select('role, display_name, email')
     .eq('id', userData.user.id)
     .single();
 
   if (!callerProfile || callerProfile.role !== 'admin') {
     return res.status(403).json({ error: 'Only Admins can access activity logs.' });
   }
+
+  const resolvedAdminActor = callerProfile.display_name
+    ? `${callerProfile.display_name} (${userData.user.email || callerProfile.email || ''})`
+    : String(userData.user.email || 'Admin Host');
 
   if (req.method === 'POST') {
     let body: Record<string, unknown>;
@@ -139,7 +143,7 @@ export default async function handler(req: any, res: any) {
       return res.status(400).json({ error: 'title and details are required.' });
     }
 
-    const actorName = String(body.actorName ?? callerProfile.display_name ?? 'Admin Host').trim() || 'Admin Host';
+    const actorName = String(body.actorName ?? resolvedAdminActor).trim() || resolvedAdminActor;
     const targetName = body.targetName ? String(body.targetName).trim().slice(0, 180) : undefined;
     const nowIso = new Date().toISOString();
 

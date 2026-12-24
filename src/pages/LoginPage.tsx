@@ -22,7 +22,8 @@ interface LoginPageProps {
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ accessNotice = null }) => {
-  const { isConfigured, signIn } = useAuth();
+  const { isConfigured, signIn, deviceRevokedMessage } = useAuth();
+  const effectiveNotice = accessNotice || deviceRevokedMessage;
   const { showToast } = useToast();
   const eventProfile = useEventProfile();
 
@@ -97,14 +98,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ accessNotice = null }) => 
         </div>
 
         {/* Restricted URL Notice when redirected from protected route */}
-        {accessNotice && (
+        {effectiveNotice && (
           <div className="rounded-2xl border border-amber-500/45 bg-amber-500/10 p-3.5 text-xs text-amber-200 flex items-start gap-2.5">
             <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
             <div>
               <div className="font-extrabold uppercase tracking-wider text-amber-300 text-[11px]">
                 Access Restricted
               </div>
-              <p className="mt-0.5 leading-relaxed">{accessNotice}</p>
+              <p className="mt-0.5 leading-relaxed">{effectiveNotice}</p>
             </div>
           </div>
         )}

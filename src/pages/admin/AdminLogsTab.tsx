@@ -13,14 +13,23 @@ import {
   Trash2,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
-import { ActivityLogCategory, ActivityLogEntry, AdminSnapshot } from '../../types/auction';
+import {
+  ActivityLogCategory,
+  ActivityLogEntry,
+  AdminSnapshot,
+  DeletedPlayerTrashItem,
+} from '../../types/auction';
 import { auctionBackend } from '../../services/backend';
 import { useToast } from '../../context/ToastContext';
 import { filterActivityLogs } from '../../utils/activityLogs';
+import { PlayerAvatar } from '../../components/PlayerAvatar';
+import { formatCurrency } from '../../utils/formatters';
 
 interface AdminLogsTabProps {
   snapshot: AdminSnapshot;
+  onRefresh?: () => Promise<void>;
 }
 
 const CATEGORY_META: Record<
@@ -64,27 +73,35 @@ function formatLogTimestamp(iso: string): string {
 }
 
 function getActionTone(actionType: string): 'delete' | 'rewind' | 'approve' | 'default' {
-  if (/DELETE|REJECT/i.test(actionType)) return 'delete';
+  if (/DELETE|REJECT|REVOK/i.test(actionType)) return 'delete';
   if (/REWIND|REVERT/i.test(actionType)) return 'rewind';
-  if (/APPROVED|REGISTERED/i.test(actionType)) return 'approve';
+  if (/APPROVED|REGISTERED|RESTOR/i.test(actionType)) return 'approve';
   return 'default';
 }
 
-export const AdminLogsTab: React.FC<AdminLogsTabProps> = ({ snapshot }) => {
+export const AdminLogsTab: React.FC<AdminLogsTabProps> = ({ snapshot, onRefresh }) => {
   const { showToast } = useToast();
   const [logs, setLogs] = useState<ActivityLogEntry[]>([]);
+  const [trashItems, setTrashItems] = useState<DeletedPlayerTrashItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [category, setCategory] = useState<'all' | ActivityLogCategory>('all');
   const [query, setQuery] = useState('');
   const [renderLimit, setRenderLimit] = useState(120);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [trashBusyId, setTrashBusyId] = useState<string | null>(null);
+  const [emptyingTrash, setEmptyingTrash] = useState(false);
 
   const loadLogs = useCallback(
     async (silent = false) => {
       if (!silent) setRefreshing(true);
       try {
-        const list = await auctionBackend.fetchActivityLogs();
+        const [list, trash] = await Promise.all([
+          auctionBackend.fetchActivityLogs(),
+          auctionBackend.fetchDeletedPlayersTrash(),
+        ]);
         setLogs(list);
+        setTrashItems(trash);
       } catch (err) {
         if (!silent) {
           showToast(err instanceof Error ? err.message : 'Failed loading activity logs.', 'error');
@@ -122,6 +139,50 @@ export const AdminLogsTab: React.FC<AdminLogsTabProps> = ({ snapshot }) => {
   const filtered = useMemo(() => filterActivityLogs(logs, category, query), [logs, category, query]);
   const visibleLogs = useMemo(() => filtered.slice(0, renderLimit), [filtered, renderLimit]);
 
+  const handleRestoreTrashItem = async (item: DeletedPlayerTrashItem) => {
+    if (trashBusyId) return;
+    setTrashBusyId(item.id);
+    try {
+      await auctionBackend.restoreDeletedPlayer(item.id);
+      await loadLogs(true);
+      if (onRefresh) await onRefresh();
+      showToast(`Restored ${item.name} back to Available Players Pool!`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed restoring player.', 'error');
+    } finally {
+      setTrashBusyId(null);
+    }
+  };
+
+  const handlePurgeTrashItem = async (item: DeletedPlayerTrashItem) => {
+    if (trashBusyId) return;
+    setTrashBusyId(item.id);
+    try {
+      await auctionBackend.purgeDeletedPlayer(item.id);
+      setTrashItems((prev) => prev.filter((t) => t.id !== item.id));
+      showToast(`Permanently removed ${item.name} from Trash.`, 'info');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed purging trash item.', 'error');
+    } finally {
+      setTrashBusyId(null);
+    }
+  };
+
+  const handleEmptyTrash = async () => {
+    if (emptyingTrash || trashItems.length === 0) return;
+    setEmptyingTrash(true);
+    try {
+      await auctionBackend.emptyDeletedPlayersTrash();
+      setTrashItems([]);
+      await loadLogs(true);
+      showToast('Deleted Players Trash emptied.', 'info');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed emptying trash.', 'error');
+    } finally {
+      setEmptyingTrash(false);
+    }
+  };
+
   const handleExportLogs = () => {
     if (filtered.length === 0) {
       showToast('No log entries match the current filter.', 'info');
@@ -154,11 +215,25 @@ export const AdminLogsTab: React.FC<AdminLogsTabProps> = ({ snapshot }) => {
             Activity &amp; Audit Logs
           </h2>
           <p className="text-xs text-slate-400">
-            Tracks Player Registrations, Deletions, Pool Edits, Captain Changes, Rewinds &amp; Rules — live auction bidding is excluded.
+            Tracks Player Registrations, Deletions, Restores, Pool Edits, Co-Admin Actions &amp; Settings — live auction bidding is excluded.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTrashOpen(true)}
+            className="relative inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-extrabold uppercase text-rose-200 hover:bg-rose-500/25"
+          >
+            <Trash2 className="h-3.5 w-3.5 text-rose-300" />
+            Recently Deleted
+            {trashItems.length > 0 && (
+              <span className="ml-0.5 rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-black text-white tabular-nums-strict">
+                {trashItems.length}
+              </span>
+            )}
+          </button>
+
           <button
             type="button"
             disabled={refreshing}
@@ -213,7 +288,7 @@ export const AdminLogsTab: React.FC<AdminLogsTabProps> = ({ snapshot }) => {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search player, Emp ID, delete, team..."
+            placeholder="Search player, Emp ID, admin, delete..."
             className="w-full rounded-xl border border-white/15 bg-slate-900/90 py-2 pl-9 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-[#0DC0E8] focus:outline-none"
           />
         </div>
@@ -295,7 +370,7 @@ export const AdminLogsTab: React.FC<AdminLogsTabProps> = ({ snapshot }) => {
                       {formatLogTimestamp(entry.createdAt)}
                     </span>
                     {entry.actorName && (
-                      <span className="text-[10px] font-semibold text-slate-500">
+                      <span className="text-[10px] font-semibold text-slate-400">
                         By {entry.actorName}
                       </span>
                     )}
@@ -330,6 +405,116 @@ export const AdminLogsTab: React.FC<AdminLogsTabProps> = ({ snapshot }) => {
           </div>
         )}
       </div>
+
+      {/* Recently Deleted Players Trash / Restore Drawer */}
+      {trashOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-sm">
+          <div className="w-full max-w-xl h-full bg-[#0A1120] border-l border-white/15 p-5 sm:p-6 flex flex-col gap-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div>
+                <h3 className="font-geo text-xl font-extrabold uppercase text-white flex items-center gap-2">
+                  <Trash2 className="h-5 w-5 text-rose-400" />
+                  Recently Deleted Players
+                </h3>
+                <p className="text-xs text-slate-400">
+                  1-click restore restores photo, Employee ID, role, category &amp; stats cleanly back to the pool.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTrashOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {trashItems.length > 0 && (
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-300">
+                  {trashItems.length} player(s) in Trash
+                </span>
+                <button
+                  type="button"
+                  disabled={emptyingTrash}
+                  onClick={() => void handleEmptyTrash()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-[11px] font-extrabold uppercase text-rose-300 hover:bg-rose-500/25 disabled:opacity-50"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  {emptyingTrash ? 'Emptying...' : 'Empty Trash'}
+                </button>
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
+              {trashItems.length === 0 ? (
+                <div className="rounded-2xl border border-white/10 bg-white/[0.02] py-16 text-center text-xs text-slate-400">
+                  Trash is empty. Any deleted player from the Players Pool will appear here for safe recovery.
+                </div>
+              ) : (
+                trashItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PlayerAvatar
+                        player={{
+                          name: item.name,
+                          role: item.role,
+                          photoUrl: item.photoUrl ?? undefined,
+                        }}
+                        size="md"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate font-bold text-sm text-white">
+                            {item.name}
+                          </span>
+                          {item.employeeId && (
+                            <span className="rounded bg-[#0DC0E8]/15 border border-[#0DC0E8]/35 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#0DC0E8]">
+                              {item.employeeId}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {item.category} • {item.role} • {item.tier} •{' '}
+                          {formatCurrency(item.basePrice, snapshot.settings.currencyLabel)}
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">
+                          Deleted {formatLogTimestamp(item.deletedAt)}
+                          {item.deletedBy ? ` • By ${item.deletedBy}` : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={trashBusyId === item.id}
+                        onClick={() => void handleRestoreTrashItem(item)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-extrabold uppercase text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        {trashBusyId === item.id ? '...' : 'Restore'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={trashBusyId === item.id}
+                        onClick={() => void handlePurgeTrashItem(item)}
+                        className="rounded-xl border border-rose-500/35 bg-rose-500/15 p-1.5 text-rose-300 hover:bg-rose-500/25 disabled:opacity-50"
+                        title="Delete permanently"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

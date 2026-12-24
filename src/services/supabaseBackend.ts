@@ -6,6 +6,8 @@ import {
   AuctionPublicState,
   AuctionSettings,
   BidRecord,
+  DeletedPlayerTrashItem,
+  DeviceSessionRecord,
   EventProfile,
   InvitedPlayerResult,
   InvitePreview,
@@ -17,8 +19,10 @@ import {
   Profile,
   ProvisionedCaptainResult,
   PublicBroadcastSnapshot,
+  RegistrationDuplicateCheck,
   RouletteOperatorSnapshot,
   RouletteSlotItem,
+  UserRole,
   UserSnapshot,
   WelcomeAutoCycleResult,
 } from '../types/auction';
@@ -36,6 +40,7 @@ import {
   HistoricalRegistrationRow,
   synthesizeAndMergeActivityLogs,
 } from '../utils/activityLogs';
+import { getOrCreateDeviceSessionId, parseDeviceMetadata } from '../utils/deviceSession';
 import {
   AdminRealtimeHandlers,
   AuctionBackendAdapter,
@@ -105,18 +110,22 @@ function mapPlayer(row: Record<string, unknown>): Player {
 const CATEGORY_RULES_MARKER_ID = '__kpfs_category_rules__';
 const EVENT_PROFILE_MARKER_ID = '__kpfs_event_profile__';
 const ACTIVITY_LOGS_MARKER_ID = '__kpfs_activity_logs__';
+const TRASH_MARKER_ID = '__kpfs_deleted_players__';
+const DEVICES_MARKER_ID = '__kpfs_device_sessions__';
+const INTERNAL_SPONSOR_MARKERS = new Set([
+  CATEGORY_RULES_MARKER_ID,
+  EVENT_PROFILE_MARKER_ID,
+  ACTIVITY_LOGS_MARKER_ID,
+  TRASH_MARKER_ID,
+  DEVICES_MARKER_ID,
+]);
 
 function mapSettings(row: Record<string, unknown> | null): AuctionSettings {
   if (!row) return DEFAULT_SETTINGS;
   const rawSponsors = Array.isArray(row.sponsors)
     ? (row.sponsors as AuctionSettings['sponsors'])
     : DEFAULT_SETTINGS.sponsors;
-  const visibleSponsors = rawSponsors.filter(
-    (s) =>
-      s.id !== CATEGORY_RULES_MARKER_ID &&
-      s.id !== EVENT_PROFILE_MARKER_ID &&
-      s.id !== ACTIVITY_LOGS_MARKER_ID
-  );
+  const visibleSponsors = rawSponsors.filter((s) => !INTERNAL_SPONSOR_MARKERS.has(s.id));
   const markerSponsor = rawSponsors.find((s) => s.id === CATEGORY_RULES_MARKER_ID);
   const eventMarker = rawSponsors.find((s) => s.id === EVENT_PROFILE_MARKER_ID);
 
@@ -1035,13 +1044,160 @@ class SupabaseBackend implements AuctionBackendAdapter {
     });
   }
 
+  async fetchDeletedPlayersTrash(): Promise<DeletedPlayerTrashItem[]> {
+    try {
+      const json = await this.callAdminApiGet<{ items?: DeletedPlayerTrashItem[] }>('/api/player-trash');
+      return Array.isArray(json.items) ? json.items : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async restoreDeletedPlayer(trashId: string): Promise<void> {
+    await this.callAdminApi('/api/player-trash', { action: 'restore', trashId });
+  }
+
+  async purgeDeletedPlayer(trashId: string): Promise<void> {
+    await this.callAdminApi('/api/player-trash', { action: 'purge', trashId });
+  }
+
+  async emptyDeletedPlayersTrash(): Promise<void> {
+    await this.callAdminApi('/api/player-trash', { action: 'empty' });
+  }
+
+  async heartbeatDeviceSession(portal: string): Promise<{ revoked: boolean }> {
+    try {
+      const client = this.requireClient();
+      const { data } = await client.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) return { revoked: false };
+
+      const deviceSessionId = getOrCreateDeviceSessionId();
+      const meta = parseDeviceMetadata(typeof navigator !== 'undefined' ? navigator.userAgent : '');
+      const res = await fetch('/api/admin-security', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'heartbeat',
+          deviceSessionId,
+          browser: meta.browser,
+          os: meta.os,
+          deviceType: meta.deviceType,
+          portal,
+        }),
+      });
+      if (!res.ok) return { revoked: false };
+      const json = (await res.json()) as { revoked?: boolean };
+      return { revoked: Boolean(json?.revoked) };
+    } catch {
+      return { revoked: false };
+    }
+  }
+
+  async fetchAdminSecurityOverview(): Promise<{
+    devices: DeviceSessionRecord[];
+    accounts: Profile[];
+    schemaStatus: {
+      deviceSessionsTable: boolean;
+      activityLogsTable: boolean;
+      deletedTrashTable: boolean;
+    };
+  }> {
+    const json = await this.callAdminApiGet<{
+      devices?: DeviceSessionRecord[];
+      accounts?: Profile[];
+      schemaStatus?: {
+        deviceSessionsTable: boolean;
+        activityLogsTable: boolean;
+        deletedTrashTable: boolean;
+      };
+    }>('/api/admin-security');
+    return {
+      devices: Array.isArray(json.devices) ? json.devices : [],
+      accounts: Array.isArray(json.accounts) ? json.accounts : [],
+      schemaStatus: json.schemaStatus ?? {
+        deviceSessionsTable: false,
+        activityLogsTable: false,
+        deletedTrashTable: false,
+      },
+    };
+  }
+
+  async revokeDeviceSession(deviceSessionId: string): Promise<void> {
+    await this.callAdminApi('/api/admin-security', { action: 'revoke_device', deviceSessionId });
+  }
+
+  async restoreDeviceSession(deviceSessionId: string): Promise<void> {
+    await this.callAdminApi('/api/admin-security', { action: 'restore_device', deviceSessionId });
+  }
+
+  async revokeAllUserSessions(userId: string, suspendAccount = false): Promise<void> {
+    await this.callAdminApi('/api/admin-security', {
+      action: 'revoke_user_all',
+      userId,
+      suspendAccount,
+    });
+  }
+
+  async updateAccountSecurity(input: {
+    userId: string;
+    displayName: string;
+    email: string;
+    password?: string;
+    approved: boolean;
+  }): Promise<void> {
+    await this.callAdminApi('/api/admin-security', { action: 'update_account', ...input });
+  }
+
+  async createStaffAccount(input: {
+    displayName: string;
+    email: string;
+    password: string;
+    role: Extract<UserRole, 'admin' | 'roulette'>;
+  }): Promise<void> {
+    await this.callAdminApi('/api/admin-security', { action: 'create_staff_account', ...input });
+  }
+
+  private async stashPlayersInTrash(rawRows: Record<string, unknown>[]): Promise<void> {
+    if (rawRows.length === 0) return;
+    try {
+      const payload = rawRows.map((r) => ({
+        id: String(r.id),
+        name: String(r.name ?? ''),
+        employeeId: r.employee_id ? String(r.employee_id) : undefined,
+        role: String(r.role ?? 'Batter'),
+        category: r.category === 'Girls' ? 'Girls' : 'Boys',
+        tier: String(r.tier ?? 'Set 1'),
+        basePrice: Number(r.base_price ?? 5000),
+        photoUrl: r.photo_url ? String(r.photo_url) : null,
+        country: String(r.country ?? 'India'),
+        stats: {
+          matches: Number(r.matches ?? 0),
+          runs: Number(r.runs ?? 0),
+          wickets: Number(r.wickets ?? 0),
+          strikeRate: Number(r.strike_rate ?? 0),
+          economy: Number(r.economy ?? 0),
+        },
+      }));
+      await this.callAdminApi('/api/player-trash', { action: 'stash', players: payload });
+    } catch {
+      // Non-blocking trash stash
+    }
+  }
+
   async deletePlayer(playerId: string): Promise<void> {
     const client = this.requireClient();
     const { data: existing } = await client
       .from('players')
-      .select('name, employee_id')
+      .select('*')
       .eq('id', playerId)
       .maybeSingle();
+    if (existing) {
+      await this.stashPlayersInTrash([existing as Record<string, unknown>]);
+    }
     await client.rpc('admin_revert_sold_player', { p_player_id: playerId });
     const { error } = await client.from('players').delete().eq('id', playerId);
     if (error) throw new Error(error.message);
@@ -1054,7 +1210,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
       actionType: 'PLAYER_DELETED',
       category: 'player',
       title: `Player Deleted — ${existing?.name || 'Pool Player'}`,
-      details: `Removed ${label} from the Players Pool.`,
+      details: `Moved ${label} to Deleted Players Trash and removed from pool.`,
       targetName: label,
     });
   }
@@ -1062,15 +1218,17 @@ class SupabaseBackend implements AuctionBackendAdapter {
   async bulkDeletePlayers(playerIds: string[], soldPlayerIds: string[] = []): Promise<void> {
     if (playerIds.length === 0) return;
     const client = this.requireClient();
+    const deletedRows: Record<string, unknown>[] = [];
     const deletedLabels: string[] = [];
     for (const chunk of chunkItems(playerIds)) {
-      const { data: rows } = await client
-        .from('players')
-        .select('name, employee_id')
-        .in('id', chunk);
+      const { data: rows } = await client.from('players').select('*').in('id', chunk);
       for (const r of rows ?? []) {
+        deletedRows.push(r as Record<string, unknown>);
         deletedLabels.push(`${r.name}${r.employee_id ? ` [${r.employee_id}]` : ''}`);
       }
+    }
+    if (deletedRows.length > 0) {
+      await this.stashPlayersInTrash(deletedRows);
     }
     for (const soldId of soldPlayerIds) {
       await client.rpc('admin_revert_sold_player', { p_player_id: soldId });
@@ -1088,7 +1246,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
       actionType: 'PLAYERS_BULK_DELETED',
       category: 'player',
       title: `Deleted ${playerIds.length} Player(s)`,
-      details: `Removed ${playerIds.length} player(s) from pool${preview ? `: ${preview}${deletedLabels.length > 6 ? ` +${deletedLabels.length - 6} more` : ''}` : '.'}`,
+      details: `Moved ${playerIds.length} player(s) to Trash${preview ? `: ${preview}${deletedLabels.length > 6 ? ` +${deletedLabels.length - 6} more` : ''}` : '.'}`,
       targetName: `${playerIds.length} players`,
     });
   }
@@ -1610,21 +1768,23 @@ class SupabaseBackend implements AuctionBackendAdapter {
       .select('sponsors')
       .eq('id', 1)
       .maybeSingle();
-    const logsMarker = Array.isArray(existingRow?.sponsors)
-      ? existingRow.sponsors.find((s: { id?: string }) => s?.id === ACTIVITY_LOGS_MARKER_ID)
-      : undefined;
+    const preservedMarkers = Array.isArray(existingRow?.sponsors)
+      ? existingRow.sponsors.filter(
+          (s: { id?: string }) =>
+            s?.id === ACTIVITY_LOGS_MARKER_ID ||
+            s?.id === TRASH_MARKER_ID ||
+            s?.id === DEVICES_MARKER_ID
+        )
+      : [];
 
     const visibleSponsors = (settings.sponsors ?? []).filter(
-      (s) =>
-        s.id !== CATEGORY_RULES_MARKER_ID &&
-        s.id !== EVENT_PROFILE_MARKER_ID &&
-        s.id !== ACTIVITY_LOGS_MARKER_ID
+      (s) => !INTERNAL_SPONSOR_MARKERS.has(s.id)
     );
     const syncedSponsors = [
       ...visibleSponsors,
       { id: CATEGORY_RULES_MARKER_ID, name: JSON.stringify(rules) },
       { id: EVENT_PROFILE_MARKER_ID, name: JSON.stringify(eventProfile) },
-      ...(logsMarker ? [logsMarker] : []),
+      ...preservedMarkers,
     ];
 
     const baseUpdate: Record<string, unknown> = {
@@ -1864,6 +2024,20 @@ class SupabaseBackend implements AuctionBackendAdapter {
         void client.removeChannel(ch);
       }
     };
+  }
+
+  async checkRegistrationEmployeeId(employeeId: string): Promise<RegistrationDuplicateCheck> {
+    const clean = employeeId.trim().replace(/\s+/g, ' ').toUpperCase();
+    if (!clean) return { exists: false };
+    try {
+      const res = await fetch(`/api/register-player?employeeId=${encodeURIComponent(clean)}`, {
+        method: 'GET',
+      });
+      if (!res.ok) return { exists: false };
+      return (await res.json()) as RegistrationDuplicateCheck;
+    } catch {
+      return { exists: false };
+    }
   }
 
   async registerPublicPlayer(input: PublicPlayerRegistrationInput): Promise<void> {

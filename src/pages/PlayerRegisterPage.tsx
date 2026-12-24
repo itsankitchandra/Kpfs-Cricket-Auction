@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   BadgeCheck,
   CheckCircle2,
   Copy,
   Crop,
+  Lock,
   Mail,
   Phone,
   Share2,
@@ -17,7 +19,7 @@ import {
 } from 'lucide-react';
 import { auctionBackend } from '../services/backend';
 import { useToast } from '../context/ToastContext';
-import { PlayerCategory, PlayerRole } from '../types/auction';
+import { PlayerCategory, PlayerRole, RegistrationDuplicateCheck } from '../types/auction';
 import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { ImageCropModal } from '../components/ImageCropModal';
@@ -52,6 +54,35 @@ export const PlayerRegisterPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [submittedName, setSubmittedName] = useState<string | null>(null);
   const [showWelcome, setShowWelcome] = useState(true);
+  const [empDupCheck, setEmpDupCheck] = useState<RegistrationDuplicateCheck>({ exists: false });
+  const [checkingEmp, setCheckingEmp] = useState(false);
+
+  const registrationsOpen = eventProfile.registrationsOpen !== false;
+
+  useEffect(() => {
+    const clean = employeeId.trim().replace(/\s+/g, ' ').toUpperCase();
+    if (!clean || clean.length < 2) {
+      setEmpDupCheck({ exists: false });
+      setCheckingEmp(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setCheckingEmp(true);
+    const timer = window.setTimeout(() => {
+      void auctionBackend
+        .checkRegistrationEmployeeId(clean)
+        .then((res) => {
+          if (!cancelled) setEmpDupCheck(res);
+        })
+        .finally(() => {
+          if (!cancelled) setCheckingEmp(false);
+        });
+    }, 380);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [employeeId]);
 
   useEffect(() => {
     if (!showWelcome) return undefined;
@@ -92,10 +123,32 @@ export const PlayerRegisterPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!registrationsOpen) {
+      showToast('Player registrations are currently closed by the Admin Host.', 'error');
+      return;
+    }
     if (!name.trim()) return;
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       showToast('Please enter a valid email address.', 'warning');
       return;
+    }
+    const cleanEmp = employeeId.trim().replace(/\s+/g, ' ').toUpperCase();
+    if (cleanEmp) {
+      const liveCheck = await auctionBackend.checkRegistrationEmployeeId(cleanEmp);
+      setEmpDupCheck(liveCheck);
+      if (liveCheck.exists) {
+        const whereText =
+          liveCheck.where === 'pool'
+            ? 'already in the Players Pool'
+            : liveCheck.where === 'approved'
+              ? 'already approved'
+              : 'already pending approval';
+        showToast(
+          `KPFS Employee ID ${cleanEmp} is ${whereText}${liveCheck.matchedName ? ` (${liveCheck.matchedName})` : ''}.`,
+          'warning'
+        );
+        return;
+      }
     }
     if (!photoUrl.trim()) {
       setPhotoError(true);
@@ -276,7 +329,28 @@ export const PlayerRegisterPage: React.FC = () => {
             </div>
 
             <div className="glass-card rounded-3xl p-6 sm:p-8 shadow-2xl">
-              {submittedName ? (
+              {!registrationsOpen ? (
+                <div className="py-10 text-center space-y-4">
+                  <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-rose-500/40 bg-rose-500/15 text-rose-300">
+                    <Lock className="h-8 w-8" />
+                  </div>
+                  <h2 className="font-geo text-2xl sm:text-3xl font-extrabold uppercase text-white">
+                    Registrations Closed
+                  </h2>
+                  <p className="text-sm text-slate-300 max-w-md mx-auto leading-relaxed">
+                    Player self-registration for <strong>{eventProfile.eventName}</strong> has been closed by the Admin Host. Please contact the organizer if you need manual entry.
+                  </p>
+                  <div className="pt-2">
+                    <a
+                      href="/"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-5 py-2.5 text-xs font-bold uppercase text-slate-200 hover:bg-white/10"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      Back to Login
+                    </a>
+                  </div>
+                </div>
+              ) : submittedName ? (
                 <div className="py-10 text-center space-y-4">
                   <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-400" />
                   <h2 className="font-geo text-3xl font-extrabold text-white">
@@ -342,9 +416,32 @@ export const PlayerRegisterPage: React.FC = () => {
                           value={employeeId}
                           onChange={(e) => setEmployeeId(e.target.value.toUpperCase())}
                           placeholder="e.g. KPFS-104"
-                          className="w-full rounded-xl border border-white/15 bg-slate-900 pl-9 pr-3.5 py-2.5 text-sm uppercase text-white placeholder:normal-case"
+                          className={`w-full rounded-xl border bg-slate-900 pl-9 pr-3.5 py-2.5 text-sm uppercase text-white placeholder:normal-case ${
+                            empDupCheck.exists
+                              ? 'border-amber-500/75 focus:outline-none'
+                              : 'border-white/15'
+                          }`}
                         />
                       </div>
+                      {checkingEmp && employeeId.trim().length >= 2 && (
+                        <p className="mt-1 text-[10px] text-slate-400">
+                          Checking Employee ID...
+                        </p>
+                      )}
+                      {!checkingEmp && empDupCheck.exists && (
+                        <p className="mt-1.5 inline-flex items-start gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400 mt-0.5" />
+                          <span>
+                            {empDupCheck.employeeId} is already registered (
+                            {empDupCheck.where === 'pool'
+                              ? 'in Players Pool'
+                              : empDupCheck.where === 'approved'
+                                ? 'Approved'
+                                : 'Pending Approval'}
+                            {empDupCheck.matchedName ? ` • ${empDupCheck.matchedName}` : ''}). Duplicate entries are blocked.
+                          </span>
+                        </p>
+                      )}
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
@@ -475,10 +572,10 @@ export const PlayerRegisterPage: React.FC = () => {
 
                   <button
                     type="submit"
-                    disabled={submitting}
+                    disabled={submitting || empDupCheck.exists}
                     className="w-full rounded-xl kpfs-gradient py-3.5 text-sm font-extrabold uppercase tracking-wider text-white shadow-glowKpfs hover:brightness-110 disabled:opacity-50"
                   >
-                    {submitting ? 'Submitting...' : 'Submit Player Registration'}
+                    {submitting ? 'Submitting...' : empDupCheck.exists ? 'Already Registered (Duplicate ID)' : 'Submit Player Registration'}
                   </button>
                 </form>
               )}

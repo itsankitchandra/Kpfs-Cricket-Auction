@@ -8,6 +8,7 @@ import {
   History,
   LogOut,
   MonitorPlay,
+  Settings,
   ShieldCheck,
   Users,
   Volume2,
@@ -27,6 +28,7 @@ import { AdminBiddersTab } from './admin/AdminBiddersTab';
 import { AdminRulesResultsTab } from './admin/AdminRulesResultsTab';
 import { AdminEventProfileTab } from './admin/AdminEventProfileTab';
 import { AdminLogsTab } from './admin/AdminLogsTab';
+import { AdminAccountControlPanel } from '../components/AdminAccountControlPanel';
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'stage', label: 'Stage', icon: Gavel },
@@ -53,6 +55,7 @@ export const AdminPortal: React.FC = () => {
   const [readiness, setReadiness] = useState<LobbyReadiness>(EMPTY_READINESS);
   const [realtimeOnlineIds, setRealtimeOnlineIds] = useState<string[]>([]);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [accountControlOpen, setAccountControlOpen] = useState(false);
 
   const refreshInFlightRef = useRef(false);
   const queuedRefreshRef = useRef(false);
@@ -336,6 +339,16 @@ export const AdminPortal: React.FC = () => {
 
             <button
               type="button"
+              onClick={() => setAccountControlOpen(true)}
+              className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/5 text-slate-200 hover:border-[#0DC0E8]/50 hover:text-[#0DC0E8] hover:bg-white/10"
+              title="Account Control, Devices & System Logics"
+              aria-label="Open Account Control & Device Security Settings"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
               onClick={signOut}
               className="h-9 inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
             >
@@ -379,8 +392,16 @@ export const AdminPortal: React.FC = () => {
         {activeTab === 'event' && (
           <AdminEventProfileTab snapshot={snapshot} onRefresh={refresh} />
         )}
-        {activeTab === 'logs' && <AdminLogsTab snapshot={snapshot} />}
+        {activeTab === 'logs' && <AdminLogsTab snapshot={snapshot} onRefresh={refresh} />}
       </main>
+
+      <AdminAccountControlPanel
+        open={accountControlOpen}
+        onClose={() => setAccountControlOpen(false)}
+        snapshot={snapshot}
+        readiness={readiness}
+        onRefreshSnapshot={refresh}
+      />
 
       {snapshot.stage.rouletteOpen && snapshot.stage.rouletteSpinId && (() => {
         const wheelTheme = createEventProfile(
