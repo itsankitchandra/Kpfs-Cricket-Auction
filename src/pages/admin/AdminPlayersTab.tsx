@@ -31,6 +31,7 @@ import { auctionBackend } from '../../services/backend';
 import { useToast } from '../../context/ToastContext';
 import { PlayerAvatar } from '../../components/PlayerAvatar';
 import { PlayerDuplicatesModal } from '../../components/PlayerDuplicatesModal';
+import { ModalPortal } from '../../components/ModalPortal';
 import {
   ROLE_META,
   compressImageFile,
@@ -1515,267 +1516,250 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
       </div>
 
       {/* Bulk Edit Selected Players Modal */}
-      {bulkEditOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-md rounded-2xl border border-white/15 bg-[#0C1222] p-6">
-            <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
-              <div>
-                <h3 className="font-geo text-xl font-extrabold uppercase text-white">
-                  Bulk Edit Players
-                </h3>
-                <p className="text-xs text-slate-400">
-                  Check the fields below to apply across {validSelectedIds.length} selected player(s).
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setBulkEditOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:text-white"
+      <ModalPortal
+        open={bulkEditOpen}
+        onClose={() => {
+          if (!bulkBusy) setBulkEditOpen(false);
+        }}
+        title="Bulk Edit Players"
+        subtitle={`Check the fields below to apply across ${validSelectedIds.length} selected player(s).`}
+        maxWidthClass="max-w-lg"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => setBulkEditOpen(false)}
+              className="rounded-xl border border-slate-300 dark:border-white/15 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="bulk-edit-players-form"
+              disabled={bulkBusy}
+              className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white shadow-glowKpfs hover:brightness-110 disabled:opacity-50"
+            >
+              {bulkBusy ? 'Updating...' : `Apply to ${validSelectedIds.length} Players`}
+            </button>
+          </>
+        }
+      >
+        <form id="bulk-edit-players-form" onSubmit={handleBulkEditSubmit} className="space-y-3">
+          <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] p-3 space-y-2">
+            <label className="flex items-center gap-2 text-xs font-bold uppercase text-slate-800 dark:text-white cursor-pointer">
+              <input
+                type="checkbox"
+                checked={bulkApplyCategory}
+                onChange={(e) => setBulkApplyCategory(e.target.checked)}
+                className="h-4 w-4 accent-[#0DC0E8]"
+              />
+              Update Category (Boys / Girls)
+            </label>
+            {bulkApplyCategory && (
+              <select
+                value={bulkCategory}
+                onChange={(e) => setBulkCategory(e.target.value as PlayerCategory)}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
               >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleBulkEditSubmit} className="space-y-3.5">
-              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3 space-y-2">
-                <label className="flex items-center gap-2 text-xs font-bold uppercase text-white cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={bulkApplyCategory}
-                    onChange={(e) => setBulkApplyCategory(e.target.checked)}
-                    className="h-4 w-4 accent-[#0DC0E8]"
-                  />
-                  Update Category (Boys / Girls)
-                </label>
-                {bulkApplyCategory && (
-                  <select
-                    value={bulkCategory}
-                    onChange={(e) => setBulkCategory(e.target.value as PlayerCategory)}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  >
-                    <option value="Boys">Boys</option>
-                    <option value="Girls">Girls</option>
-                  </select>
-                )}
-              </div>
-
-              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3 space-y-2">
-                <label className="flex items-center gap-2 text-xs font-bold uppercase text-white cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={bulkApplyRole}
-                    onChange={(e) => setBulkApplyRole(e.target.checked)}
-                    className="h-4 w-4 accent-[#0DC0E8]"
-                  />
-                  Update Playing Role
-                </label>
-                {bulkApplyRole && (
-                  <select
-                    value={bulkRole}
-                    onChange={(e) => setBulkRole(e.target.value as PlayerRole)}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  >
-                    {ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-
-              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3 space-y-2">
-                <label className="flex items-center gap-2 text-xs font-bold uppercase text-white cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={bulkApplyTier}
-                    onChange={(e) => setBulkApplyTier(e.target.checked)}
-                    className="h-4 w-4 accent-[#0DC0E8]"
-                  />
-                  Update Tier / Set
-                </label>
-                {bulkApplyTier && (
-                  <input
-                    value={bulkTier}
-                    onChange={(e) => setBulkTier(e.target.value)}
-                    placeholder="e.g. Set 1, Marquee"
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  />
-                )}
-              </div>
-
-              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3 space-y-2">
-                <label className="flex items-center gap-2 text-xs font-bold uppercase text-white cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={bulkApplyBasePrice}
-                    onChange={(e) => setBulkApplyBasePrice(e.target.checked)}
-                    className="h-4 w-4 accent-[#0DC0E8]"
-                  />
-                  Update Base Price ({settings.currencyLabel})
-                </label>
-                {bulkApplyBasePrice && (
-                  <input
-                    type="number"
-                    min={10}
-                    value={bulkBasePrice}
-                    onChange={(e) => setBulkBasePrice(Number(e.target.value))}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  />
-                )}
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setBulkEditOpen(false)}
-                  className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={bulkBusy}
-                  className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white disabled:opacity-50"
-                >
-                  {bulkBusy ? 'Updating...' : `Apply to ${validSelectedIds.length} Players`}
-                </button>
-              </div>
-            </form>
+                <option value="Boys">Boys</option>
+                <option value="Girls">Girls</option>
+              </select>
+            )}
           </div>
-        </div>
-      )}
+
+          <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] p-3 space-y-2">
+            <label className="flex items-center gap-2 text-xs font-bold uppercase text-slate-800 dark:text-white cursor-pointer">
+              <input
+                type="checkbox"
+                checked={bulkApplyRole}
+                onChange={(e) => setBulkApplyRole(e.target.checked)}
+                className="h-4 w-4 accent-[#0DC0E8]"
+              />
+              Update Playing Role
+            </label>
+            {bulkApplyRole && (
+              <select
+                value={bulkRole}
+                onChange={(e) => setBulkRole(e.target.value as PlayerRole)}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              >
+                {ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] p-3 space-y-2">
+            <label className="flex items-center gap-2 text-xs font-bold uppercase text-slate-800 dark:text-white cursor-pointer">
+              <input
+                type="checkbox"
+                checked={bulkApplyTier}
+                onChange={(e) => setBulkApplyTier(e.target.checked)}
+                className="h-4 w-4 accent-[#0DC0E8]"
+              />
+              Update Tier / Set
+            </label>
+            {bulkApplyTier && (
+              <input
+                value={bulkTier}
+                onChange={(e) => setBulkTier(e.target.value)}
+                placeholder="e.g. Set 1, Marquee"
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              />
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] p-3 space-y-2">
+            <label className="flex items-center gap-2 text-xs font-bold uppercase text-slate-800 dark:text-white cursor-pointer">
+              <input
+                type="checkbox"
+                checked={bulkApplyBasePrice}
+                onChange={(e) => setBulkApplyBasePrice(e.target.checked)}
+                className="h-4 w-4 accent-[#0DC0E8]"
+              />
+              Update Base Price ({settings.currencyLabel})
+            </label>
+            {bulkApplyBasePrice && (
+              <input
+                type="number"
+                min={10}
+                value={bulkBasePrice}
+                onChange={(e) => setBulkBasePrice(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              />
+            )}
+          </div>
+        </form>
+      </ModalPortal>
 
       {/* Add / Edit Player Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-xl rounded-2xl border border-white/15 bg-[#0C1222] p-6">
-            <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
-              <h3 className="font-geo text-xl font-extrabold uppercase text-white">
-                {editingId ? 'Edit Player' : 'Add New Player'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
+      <ModalPortal
+        open={modalOpen}
+        onClose={() => {
+          if (!savingPlayer) setModalOpen(false);
+        }}
+        title={editingId ? 'Edit Player' : 'Add New Player'}
+        subtitle="Player identity, playing role, category & base price"
+        maxWidthClass="max-w-2xl"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={savingPlayer}
+              onClick={() => setModalOpen(false)}
+              className="rounded-xl border border-slate-300 dark:border-white/15 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="add-edit-player-form"
+              disabled={savingPlayer}
+              className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white shadow-glowKpfs hover:brightness-110 disabled:opacity-50"
+            >
+              {savingPlayer ? 'Saving...' : 'Save Player'}
+            </button>
+          </>
+        }
+      >
+        <form id="add-edit-player-form" onSubmit={handleSavePlayer} className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">Name *</label>
+              <input
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              />
             </div>
-
-            <form onSubmit={handleSavePlayer} className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">Name *</label>
-                  <input
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    KPFS Employee ID
-                  </label>
-                  <input
-                    value={employeeId}
-                    onChange={(e) => setEmployeeId(e.target.value.toUpperCase())}
-                    placeholder="e.g. KPFS-104"
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm uppercase text-white placeholder:normal-case"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">Role</label>
-                  <select
-                    value={role}
-                    onChange={(e) => setRole(e.target.value as PlayerRole)}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  >
-                    {ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">Category</label>
-                  <select
-                    value={category}
-                    onChange={(e) => {
-                      const nextCat = e.target.value as PlayerCategory;
-                      setCategory(nextCat);
-                      if (!editingId) {
-                        const catBase = settings.categoryRules?.categories[nextCat].basePrice;
-                        if (catBase) setBasePrice(catBase);
-                      }
-                    }}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  >
-                    <option value="Boys">Boys</option>
-                    <option value="Girls">Girls</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">Tier / Set</label>
-                  <input
-                    value={tier}
-                    onChange={(e) => setTier(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Base Price ({settings.currencyLabel})
-                  </label>
-                  <input
-                    type="number"
-                    min={10}
-                    value={basePrice}
-                    onChange={(e) => setBasePrice(Number(e.target.value))}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Photo URL or Upload
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      value={photoUrl}
-                      onChange={(e) => setPhotoUrl(e.target.value)}
-                      placeholder="https://..."
-                      className="flex-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                    />
-                    <label className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/10">
-                      Upload
-                      <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
-                    </label>
-                  </div>
-                </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                KPFS Employee ID
+              </label>
+              <input
+                value={employeeId}
+                onChange={(e) => setEmployeeId(e.target.value.toUpperCase())}
+                placeholder="e.g. KPFS-104"
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm uppercase text-slate-900 dark:text-white placeholder:normal-case"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">Role</label>
+              <select
+                value={role}
+                onChange={(e) => setRole(e.target.value as PlayerRole)}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              >
+                {ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">Category</label>
+              <select
+                value={category}
+                onChange={(e) => {
+                  const nextCat = e.target.value as PlayerCategory;
+                  setCategory(nextCat);
+                  if (!editingId) {
+                    const catBase = settings.categoryRules?.categories[nextCat].basePrice;
+                    if (catBase) setBasePrice(catBase);
+                  }
+                }}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              >
+                <option value="Boys">Boys</option>
+                <option value="Girls">Girls</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">Tier / Set</label>
+              <input
+                value={tier}
+                onChange={(e) => setTier(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                Base Price ({settings.currencyLabel})
+              </label>
+              <input
+                type="number"
+                min={10}
+                value={basePrice}
+                onChange={(e) => setBasePrice(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                Photo URL or Upload
+              </label>
+              <div className="flex gap-2">
+                <input
+                  value={photoUrl}
+                  onChange={(e) => setPhotoUrl(e.target.value)}
+                  placeholder="https://..."
+                  className="flex-1 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                />
+                <label className="cursor-pointer rounded-xl border border-[#0DC0E8]/40 bg-[#0DC0E8]/15 px-3.5 py-2 text-xs font-bold text-sky-700 dark:text-[#0DC0E8] hover:bg-[#0DC0E8]/25">
+                  Upload
+                  <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
+                </label>
               </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingPlayer}
-                  className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white disabled:opacity-50"
-                >
-                  {savingPlayer ? 'Saving...' : 'Save Player'}
-                </button>
-              </div>
-            </form>
+            </div>
           </div>
-        </div>
-      )}
+        </form>
+      </ModalPortal>
 
       <PlayerDuplicatesModal
         open={duplicatesModalOpen}

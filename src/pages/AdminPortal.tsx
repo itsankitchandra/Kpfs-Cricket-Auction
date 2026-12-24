@@ -5,7 +5,6 @@ import {
   ClipboardList,
   Disc3,
   Gavel,
-  History,
   LogOut,
   MonitorPlay,
   Settings,
@@ -27,7 +26,6 @@ import { AdminPlayersTab } from './admin/AdminPlayersTab';
 import { AdminBiddersTab } from './admin/AdminBiddersTab';
 import { AdminRulesResultsTab } from './admin/AdminRulesResultsTab';
 import { AdminEventProfileTab } from './admin/AdminEventProfileTab';
-import { AdminLogsTab } from './admin/AdminLogsTab';
 import { AdminAccountControlPanel } from '../components/AdminAccountControlPanel';
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -37,7 +35,6 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ComponentType<{ cla
   { id: 'bidders', label: 'Teams', icon: ShieldCheck },
   { id: 'settings', label: 'Rules', icon: BarChart3 },
   { id: 'event', label: 'Event Profile', icon: Award },
-  { id: 'logs', label: 'Logs', icon: History },
 ];
 
 const EMPTY_READINESS: LobbyReadiness = {
@@ -392,7 +389,6 @@ export const AdminPortal: React.FC = () => {
         {activeTab === 'event' && (
           <AdminEventProfileTab snapshot={snapshot} onRefresh={refresh} />
         )}
-        {activeTab === 'logs' && <AdminLogsTab snapshot={snapshot} onRefresh={refresh} />}
       </main>
 
       <AdminAccountControlPanel

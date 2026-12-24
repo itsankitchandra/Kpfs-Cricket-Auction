@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -7,6 +8,7 @@ import {
   Eye,
   EyeOff,
   Globe,
+  History,
   KeyRound,
   Laptop,
   Lock,
@@ -37,6 +39,8 @@ import { useAuth } from '../context/AuthContext';
 import { getOrCreateDeviceSessionId } from '../utils/deviceSession';
 import { createEventProfile, getEffectiveCategoryRules } from '../utils/auctionLogic';
 import { formatCurrency } from '../utils/formatters';
+import { AdminLogsTab } from '../pages/admin/AdminLogsTab';
+import { ModalPortal } from './ModalPortal';
 
 interface AdminAccountControlPanelProps {
   open: boolean;
@@ -46,7 +50,7 @@ interface AdminAccountControlPanelProps {
   onRefreshSnapshot: () => Promise<void>;
 }
 
-type SecurityTab = 'devices' | 'accounts' | 'logics';
+type SecurityTab = 'devices' | 'accounts' | 'logs' | 'logics';
 
 function formatTimeAgo(iso: string): string {
   const ms = Date.parse(iso);
@@ -136,6 +140,22 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
     }, 8000);
     return () => window.clearInterval(timer);
   }, [open, loadSecurity]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !editingAccount && !createStaffOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, editingAccount, createStaffOpen, onClose]);
 
   // Count how many non-revoked devices each account ID has active
   const activeDeviceCountByUser = useMemo(() => {
@@ -275,8 +295,13 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#060A14]/95 backdrop-blur-md text-slate-100">
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      data-keep-dark="true"
+      className="fixed inset-0 z-50 flex flex-col bg-[#060A14]/95 backdrop-blur-md text-slate-100"
+    >
       {/* Top Bar */}
       <div className="border-b border-white/10 bg-[#080E1E] px-4 py-3 sm:px-8 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -366,6 +391,18 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
             </button>
             <button
               type="button"
+              onClick={() => setSecTab('logs')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                secTab === 'logs'
+                  ? 'kpfs-gradient text-white shadow-sm'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <History className="h-3.5 w-3.5" />
+              Logs &amp; Trash
+            </button>
+            <button
+              type="button"
               onClick={() => setSecTab('logics')}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
                 secTab === 'logics'
@@ -378,7 +415,7 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
             </button>
           </div>
 
-          {secTab !== 'logics' && (
+          {(secTab === 'devices' || secTab === 'accounts') && (
             <div className="flex flex-wrap items-center gap-2">
               {(
                 [
@@ -749,38 +786,59 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
             </div>
           </div>
         )}
+
+        {/* 4. ACTIVITY LOGS & SOFT-DELETE TRASH BIN */}
+        {secTab === 'logs' && (
+          <AdminLogsTab snapshot={snapshot} onRefresh={onRefreshSnapshot} />
+        )}
       </div>
 
       {/* Edit Any Account Modal */}
-      {editingAccount && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-md rounded-2xl border border-white/15 bg-[#0C1222] p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h3 className="font-geo text-lg font-extrabold uppercase text-white">
-                Edit Account — {editingAccount.displayName}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingAccount(null)}
-                className="text-slate-400 hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveAccount} className="space-y-3.5">
+      <ModalPortal
+        open={Boolean(editingAccount)}
+        onClose={() => {
+          if (!savingAccount) setEditingAccount(null);
+        }}
+        title={editingAccount ? `Edit Account — ${editingAccount.displayName}` : 'Edit Account'}
+        subtitle={editingAccount ? `${editingAccount.role.toUpperCase()} account details & portal access` : undefined}
+        maxWidthClass="max-w-lg"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={savingAccount}
+              onClick={() => setEditingAccount(null)}
+              className="rounded-xl border border-slate-300 dark:border-white/15 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="edit-account-form"
+              disabled={savingAccount}
+              className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white shadow-glowKpfs hover:brightness-110 disabled:opacity-50"
+            >
+              {savingAccount ? 'Saving...' : 'Save Account'}
+            </button>
+          </>
+        }
+      >
+        {editingAccount && (
+          <form id="edit-account-form" onSubmit={handleSaveAccount} className="space-y-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                <label className="mb-1 block text-xs font-bold uppercase text-slate-600 dark:text-slate-400">
                   Display Name *
                 </label>
                 <input
                   required
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
+                  className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
+                <label className="mb-1 block text-xs font-bold uppercase text-slate-600 dark:text-slate-400">
                   Email *
                 </label>
                 <input
@@ -788,158 +846,141 @@ export const AdminAccountControlPanel: React.FC<AdminAccountControlPanelProps> =
                   required
                   value={editEmail}
                   onChange={(e) => setEditEmail(e.target.value)}
-                  className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
+                  className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
                 />
               </div>
-              <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="text-xs font-bold uppercase text-slate-400">New Password</label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditPassword(`Kpfs@${Math.floor(1000 + Math.random() * 9000)}`);
-                      setShowPass(true);
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0DC0E8]"
-                  >
-                    <KeyRound className="h-3 w-3" /> Generate
-                  </button>
-                </div>
-                <div className="relative">
-                  <input
-                    type={showPass ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    value={editPassword}
-                    onChange={(e) => setEditPassword(e.target.value)}
-                    placeholder="Leave blank to keep existing password"
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 pr-9 text-sm text-amber-300 placeholder:text-slate-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPass((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400"
-                  >
-                    {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-              {editingAccount.id !== currentProfile?.id && (
-                <label className="flex items-center gap-2 text-xs font-bold text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={editApproved}
-                    onChange={(e) => setEditApproved(e.target.checked)}
-                    className="h-4 w-4 accent-[#0DC0E8]"
-                  />
-                  Account Approved (uncheck to suspend portal access)
-                </label>
-              )}
-              <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
+            </div>
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="text-xs font-bold uppercase text-slate-600 dark:text-slate-400">New Password</label>
                 <button
                   type="button"
-                  onClick={() => setEditingAccount(null)}
-                  className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300"
+                  onClick={() => {
+                    setEditPassword(`Kpfs@${Math.floor(1000 + Math.random() * 9000)}`);
+                    setShowPass(true);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0DC0E8] hover:underline"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingAccount}
-                  className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white disabled:opacity-50"
-                >
-                  {savingAccount ? 'Saving...' : 'Save Account'}
+                  <KeyRound className="h-3 w-3" /> Generate
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+              <div className="relative">
+                <input
+                  type={showPass ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={editPassword}
+                  onChange={(e) => setEditPassword(e.target.value)}
+                  placeholder="Leave blank to keep existing password"
+                  className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 pr-9 font-mono text-sm text-amber-700 dark:text-amber-300 placeholder:font-sans placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400"
+                >
+                  {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+            {editingAccount.id !== currentProfile?.id && (
+              <label className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] px-3 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editApproved}
+                  onChange={(e) => setEditApproved(e.target.checked)}
+                  className="h-4 w-4 accent-[#0DC0E8]"
+                />
+                Account Approved (uncheck to suspend portal access)
+              </label>
+            )}
+          </form>
+        )}
+      </ModalPortal>
 
       {/* Create Co-Admin / Roulette Handler Modal */}
-      {createStaffOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-md rounded-2xl border border-white/15 bg-[#0C1222] p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h3 className="font-geo text-lg font-extrabold uppercase text-white flex items-center gap-2">
-                <UserPlus className="h-5 w-5 text-[#0DC0E8]" />
-                Add Co-Admin / Roulette Handler
-              </h3>
-              <button
-                type="button"
-                onClick={() => setCreateStaffOpen(false)}
-                className="text-slate-400 hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <form onSubmit={handleCreateStaff} className="space-y-3.5">
-              <div>
-                <label className="mb-1 block text-xs font-bold uppercase text-slate-400">Role *</label>
-                <select
-                  value={staffRole}
-                  onChange={(e) => setStaffRole(e.target.value as 'admin' | 'roulette')}
-                  className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                >
-                  <option value="admin">Co-Admin (Full Host Access + Named in Logs)</option>
-                  <option value="roulette">Roulette Handler (Spin-Only Portal)</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                  Name *
-                </label>
-                <input
-                  required
-                  value={staffName}
-                  onChange={(e) => setStaffName(e.target.value)}
-                  placeholder="e.g. Ankit Chandra"
-                  className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                  Email *
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={staffEmail}
-                  onChange={(e) => setStaffEmail(e.target.value)}
-                  placeholder="host@kpfs.com"
-                  className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                  Password *
-                </label>
-                <input
-                  required
-                  value={staffPassword}
-                  onChange={(e) => setStaffPassword(e.target.value)}
-                  className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 font-mono text-sm text-amber-300"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setCreateStaffOpen(false)}
-                  className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={creatingStaff}
-                  className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white disabled:opacity-50"
-                >
-                  {creatingStaff ? 'Creating...' : 'Create Account'}
-                </button>
-              </div>
-            </form>
+      <ModalPortal
+        open={createStaffOpen}
+        onClose={() => {
+          if (!creatingStaff) setCreateStaffOpen(false);
+        }}
+        title="Add Co-Admin / Roulette Handler"
+        subtitle="Create a named host or spin-only operator account"
+        icon={<UserPlus className="h-5 w-5 text-[#0DC0E8]" />}
+        maxWidthClass="max-w-lg"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={creatingStaff}
+              onClick={() => setCreateStaffOpen(false)}
+              className="rounded-xl border border-slate-300 dark:border-white/15 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="create-staff-form"
+              disabled={creatingStaff}
+              className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white shadow-glowKpfs hover:brightness-110 disabled:opacity-50"
+            >
+              {creatingStaff ? 'Creating...' : 'Create Account'}
+            </button>
+          </>
+        }
+      >
+        <form id="create-staff-form" onSubmit={handleCreateStaff} className="space-y-3.5">
+          <div>
+            <label className="mb-1 block text-xs font-bold uppercase text-slate-600 dark:text-slate-400">Role *</label>
+            <select
+              value={staffRole}
+              onChange={(e) => setStaffRole(e.target.value as 'admin' | 'roulette')}
+              className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+            >
+              <option value="admin">Co-Admin (Full Host Access + Named in Logs)</option>
+              <option value="roulette">Roulette Handler (Spin-Only Portal)</option>
+            </select>
           </div>
-        </div>
-      )}
-    </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-bold uppercase text-slate-600 dark:text-slate-400">
+                Name *
+              </label>
+              <input
+                required
+                value={staffName}
+                onChange={(e) => setStaffName(e.target.value)}
+                placeholder="e.g. Ankit Chandra"
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold uppercase text-slate-600 dark:text-slate-400">
+                Email *
+              </label>
+              <input
+                type="email"
+                required
+                value={staffEmail}
+                onChange={(e) => setStaffEmail(e.target.value)}
+                placeholder="host@kpfs.com"
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold uppercase text-slate-600 dark:text-slate-400">
+              Password *
+            </label>
+            <input
+              required
+              value={staffPassword}
+              onChange={(e) => setStaffPassword(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 font-mono text-sm text-amber-700 dark:text-amber-300"
+            />
+          </div>
+        </form>
+      </ModalPortal>
+    </div>,
+    document.body
   );
 };

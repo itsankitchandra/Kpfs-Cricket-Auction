@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Maximize2,
@@ -208,11 +209,13 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     onConfirm(dataUrl);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-md">
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/80 p-3 sm:p-4 backdrop-blur-md">
       <div
         data-keep-dark="true"
-        className="w-full max-w-md rounded-3xl border border-white/15 bg-[#0B1222] p-5 sm:p-6 shadow-2xl space-y-4 text-white"
+        className="w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0B1222] p-5 sm:p-6 shadow-2xl space-y-4 text-white"
       >
         <div className="flex items-center justify-between border-b border-white/10 pb-3">
           <div>
@@ -357,6 +360,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

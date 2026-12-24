@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Copy,
@@ -62,9 +63,14 @@ export const CaptainInviteModal: React.FC<CaptainInviteModalProps> = ({
     void copyText('all', combined, `all ${captains.length} Captain invites`);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-      <div className="glass-card w-full max-w-3xl rounded-3xl border border-[#0DC0E8]/40 bg-[#0A1124] p-6 shadow-2xl max-h-[90vh] flex flex-col">
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-3 sm:p-4 backdrop-blur-sm">
+      <div
+        data-keep-dark="true"
+        className="w-full max-w-3xl rounded-3xl border border-[#0DC0E8]/40 bg-[#0A1124] p-5 sm:p-6 shadow-2xl max-h-[88vh] flex flex-col text-white"
+      >
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl kpfs-gradient text-white shadow-glowKpfs">
@@ -247,6 +253,7 @@ export const CaptainInviteModal: React.FC<CaptainInviteModalProps> = ({
           })}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

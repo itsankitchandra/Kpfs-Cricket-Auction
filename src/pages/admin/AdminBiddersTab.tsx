@@ -20,7 +20,6 @@ import {
   Upload,
   Users,
   Wallet,
-  X,
 } from 'lucide-react';
 import {
   AdminSnapshot,
@@ -35,6 +34,7 @@ import { PlayerAvatar } from '../../components/PlayerAvatar';
 import { TeamLogoBadge } from '../../components/TeamLogoBadge';
 import { ImageCropModal } from '../../components/ImageCropModal';
 import { CaptainInviteModal } from '../../components/CaptainInviteModal';
+import { ModalPortal } from '../../components/ModalPortal';
 import { formatCurrency } from '../../utils/formatters';
 import { calculateBidderMaxBid } from '../../utils/auctionLogic';
 import { pickDistinctCaptainColor } from '../../utils/batching';
@@ -1065,10 +1065,234 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
       )}
 
       {/* Full Edit Captain Profile, Login Credentials & Purse Modal */}
-      {editingBidder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0C1222] p-6">
-            <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
+      <ModalPortal
+        open={Boolean(editingBidder)}
+        onClose={() => {
+          if (!editSaving) setEditingBidder(null);
+        }}
+        title={editingBidder ? `Edit Captain — ${editingBidder.teamName}` : 'Edit Captain'}
+        subtitle="Update profile, login email, password, username, team & purse"
+        icon={
+          editingBidder ? (
+            <TeamLogoBadge
+              teamCode={editTeamCode || editingBidder.teamCode}
+              teamColor={editTeamColor}
+              teamLogoUrl={editTeamLogoUrl}
+              teamName={editTeamName}
+              size="md"
+            />
+          ) : undefined
+        }
+        maxWidthClass="max-w-2xl"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={editSaving}
+              onClick={() => setEditingBidder(null)}
+              className="rounded-xl border border-slate-300 dark:border-white/15 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="edit-captain-form"
+              disabled={editSaving}
+              className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white shadow-glowKpfs hover:brightness-110 disabled:opacity-50"
+            >
+              {editSaving ? 'Saving Changes...' : 'Save All Changes'}
+            </button>
+          </>
+        }
+      >
+        {editingBidder && (
+          <form id="edit-captain-form" onSubmit={handleSaveCaptainEdit} autoComplete="off" className="space-y-3.5">
+            {editError && (
+              <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-200">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400 mt-0.5" />
+                <span>{editError}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                  Captain Name *
+                </label>
+                <input
+                  required
+                  value={editDisplayName}
+                  onChange={(e) => setEditDisplayName(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                  Team Name *
+                </label>
+                <input
+                  required
+                  value={editTeamName}
+                  onChange={(e) => setEditTeamName(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                  Email Address *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                  Username
+                </label>
+                <input
+                  value={editUsername}
+                  onChange={(e) => setEditUsername(e.target.value)}
+                  placeholder="captain.username"
+                  className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 font-mono text-sm text-sky-700 dark:text-[#0DC0E8]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                    New Password
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditPassword(`Kpfs@${Math.floor(1000 + Math.random() * 9000)}`);
+                      setShowEditPassword(true);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-600 dark:text-[#0DC0E8] hover:underline"
+                  >
+                    <KeyRound className="h-3 w-3" />
+                    Generate
+                  </button>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showEditPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={editPassword}
+                    onChange={(e) => setEditPassword(e.target.value)}
+                    placeholder="Blank to keep existing"
+                    className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 pr-9 font-mono text-sm text-amber-700 dark:text-amber-300 placeholder:font-sans placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowEditPassword((v) => !v)}
+                    aria-label={showEditPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                  >
+                    {showEditPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                    Total Purse ({settings.currencyLabel})
+                  </label>
+                  <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums-strict">
+                    Bal:{' '}
+                    <strong
+                      className={
+                        Number(editTotalPurse) >=
+                        Math.max(0, editingBidder.totalPurse - editingBidder.remainingPurse)
+                          ? 'text-emerald-600 dark:text-emerald-300'
+                          : 'text-rose-600 dark:text-rose-400'
+                      }
+                    >
+                      {formatCurrency(
+                        Math.max(
+                          0,
+                          (Number(editTotalPurse) || 0) -
+                            Math.max(0, editingBidder.totalPurse - editingBidder.remainingPurse)
+                        ),
+                        settings.currencyLabel
+                      )}
+                    </strong>
+                  </span>
+                </div>
+                <input
+                  type="number"
+                  min={Math.max(0, editingBidder.totalPurse - editingBidder.remainingPurse)}
+                  step={1000}
+                  value={editTotalPurse}
+                  onChange={(e) => setEditTotalPurse(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm font-bold text-slate-900 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                  Team Code
+                </label>
+                <input
+                  maxLength={6}
+                  value={editTeamCode}
+                  onChange={(e) =>
+                    setEditTeamCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+                  }
+                  className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 font-mono text-sm uppercase text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                  Team Color
+                </label>
+                <input
+                  type="color"
+                  value={editTeamColor}
+                  onChange={(e) => setEditTeamColor(e.target.value)}
+                  className="h-10 w-full cursor-pointer rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                  Portal Status
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setEditApproved((v) => !v)}
+                  className={`h-10 w-full inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-extrabold uppercase transition ${
+                    editApproved
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                  }`}
+                >
+                  {editApproved ? (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Approved
+                    </>
+                  ) : (
+                    <>
+                      <ShieldAlert className="h-3.5 w-3.5" /> Suspended
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Compact Team Logo Upload & Crop Strip */}
+            <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] px-3 py-2.5 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <TeamLogoBadge
                   teamCode={editTeamCode || editingBidder.teamCode}
@@ -1078,568 +1302,324 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                   size="lg"
                 />
                 <div className="min-w-0">
-                  <h3 className="truncate font-geo text-lg font-extrabold uppercase text-white">
-                    Edit Captain — {editingBidder.teamName}
-                  </h3>
-                  <p className="text-[11px] text-slate-400">
-                    Update profile, login email, password, username, team &amp; purse
+                  <div className="text-xs font-bold uppercase text-slate-800 dark:text-slate-200">
+                    Team Logo
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {editTeamLogoUrl ? 'Custom team logo active' : 'Upload & crop emblem (PNG / JPG)'}
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                disabled={editSaving}
-                onClick={() => setEditingBidder(null)}
-                className="text-slate-400 hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl border border-[#0DC0E8]/40 bg-[#0DC0E8]/15 px-3 py-1.5 text-xs font-bold text-sky-700 dark:text-[#0DC0E8] hover:bg-[#0DC0E8]/25">
+                  <Upload className="h-3.5 w-3.5" />
+                  {editTeamLogoUrl ? 'Change' : 'Upload'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleTeamLogoFileSelect('edit')}
+                    className="hidden"
+                  />
+                </label>
+                {editTeamLogoUrl && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setLogoCropState({ mode: 'edit', src: editTeamLogoUrl })}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10"
+                      title="Crop & Align Team Logo"
+                    >
+                      <Crop className="h-3.5 w-3.5 text-[#0DC0E8]" />
+                      Crop
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditTeamLogoUrl(null)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-300 hover:bg-rose-500/20"
+                      title="Remove Team Logo"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
-
-            {editError && (
-              <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2.5 text-xs font-semibold text-rose-200">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
-                <span>{editError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSaveCaptainEdit} autoComplete="off" className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Captain Name *
-                  </label>
-                  <input
-                    required
-                    value={editDisplayName}
-                    onChange={(e) => setEditDisplayName(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Team Name *
-                  </label>
-                  <input
-                    required
-                    value={editTeamName}
-                    onChange={(e) => setEditTeamName(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  />
-                </div>
-              </div>
-
-              {/* Team Logo Upload & Crop (Optional for existing Captains) */}
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <TeamLogoBadge
-                    teamCode={editTeamCode || editingBidder.teamCode}
-                    teamColor={editTeamColor}
-                    teamLogoUrl={editTeamLogoUrl}
-                    teamName={editTeamName}
-                    size="xl"
-                  />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold uppercase text-slate-300">
-                      Team Logo
-                    </div>
-                    <p className="text-[11px] text-slate-400">
-                      {editTeamLogoUrl ? 'Custom team logo active' : 'Upload & crop team emblem (PNG / JPG)'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl border border-[#0DC0E8]/40 bg-[#0DC0E8]/15 px-3 py-1.5 text-xs font-bold text-[#0DC0E8] hover:bg-[#0DC0E8]/25">
-                    <Upload className="h-3.5 w-3.5" />
-                    {editTeamLogoUrl ? 'Change' : 'Upload'}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleTeamLogoFileSelect('edit')}
-                      className="hidden"
-                    />
-                  </label>
-                  {editTeamLogoUrl && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setLogoCropState({ mode: 'edit', src: editTeamLogoUrl })}
-                        className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/10"
-                        title="Crop & Align Team Logo"
-                      >
-                        <Crop className="h-3.5 w-3.5 text-[#0DC0E8]" />
-                        Crop
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditTeamLogoUrl(null)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
-                        title="Remove Team Logo"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Email Address *
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={editEmail}
-                    onChange={(e) => setEditEmail(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Username
-                  </label>
-                  <input
-                    value={editUsername}
-                    onChange={(e) => setEditUsername(e.target.value)}
-                    placeholder="captain.username"
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 font-mono text-sm text-[#0DC0E8]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="text-xs font-bold uppercase text-slate-400">
-                    New Password
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditPassword(`Kpfs@${Math.floor(1000 + Math.random() * 9000)}`);
-                      setShowEditPassword(true);
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0DC0E8] hover:underline"
-                  >
-                    <KeyRound className="h-3 w-3" />
-                    Generate Password
-                  </button>
-                </div>
-                <div className="relative">
-                  <input
-                    type={showEditPassword ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    value={editPassword}
-                    onChange={(e) => setEditPassword(e.target.value)}
-                    placeholder="Leave blank to keep existing password (min 6 chars)"
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 pr-10 font-mono text-sm text-amber-300 placeholder:font-sans placeholder:text-slate-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowEditPassword((v) => !v)}
-                    aria-label={showEditPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-                  >
-                    {showEditPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Team Code
-                  </label>
-                  <input
-                    maxLength={6}
-                    value={editTeamCode}
-                    onChange={(e) =>
-                      setEditTeamCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
-                    }
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 font-mono text-sm uppercase text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Team Color
-                  </label>
-                  <input
-                    type="color"
-                    value={editTeamColor}
-                    onChange={(e) => setEditTeamColor(e.target.value)}
-                    className="h-10 w-full cursor-pointer rounded-xl border border-white/15 bg-slate-900"
-                  />
-                </div>
-                <div className="col-span-2 sm:col-span-1">
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Portal Status
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setEditApproved((v) => !v)}
-                    className={`h-10 w-full inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-extrabold uppercase transition ${
-                      editApproved
-                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                        : 'border-rose-500/40 bg-rose-500/15 text-rose-300'
-                    }`}
-                  >
-                    {editApproved ? (
-                      <>
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Approved
-                      </>
-                    ) : (
-                      <>
-                        <ShieldAlert className="h-3.5 w-3.5" /> Suspended
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-bold uppercase text-slate-300">
-                    Total Purse ({settings.currencyLabel})
-                  </label>
-                  <span className="text-[11px] font-semibold text-slate-400 tabular-nums-strict">
-                    Spent:{' '}
-                    {formatCurrency(
-                      Math.max(0, editingBidder.totalPurse - editingBidder.remainingPurse),
-                      settings.currencyLabel
-                    )}
-                  </span>
-                </div>
-                <input
-                  type="number"
-                  min={Math.max(0, editingBidder.totalPurse - editingBidder.remainingPurse)}
-                  step={1000}
-                  value={editTotalPurse}
-                  onChange={(e) => setEditTotalPurse(Number(e.target.value))}
-                  className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm font-bold text-white"
-                />
-                <div className="flex items-center justify-between text-[11px] tabular-nums-strict">
-                  <span className="text-slate-400">Updated Balance After Save:</span>
-                  <span
-                    className={`font-extrabold ${
-                      Number(editTotalPurse) >=
-                      Math.max(0, editingBidder.totalPurse - editingBidder.remainingPurse)
-                        ? 'text-emerald-300'
-                        : 'text-rose-400'
-                    }`}
-                  >
-                    {formatCurrency(
-                      Math.max(
-                        0,
-                        (Number(editTotalPurse) || 0) -
-                          Math.max(0, editingBidder.totalPurse - editingBidder.remainingPurse)
-                      ),
-                      settings.currencyLabel
-                    )}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
-                <button
-                  type="button"
-                  disabled={editSaving}
-                  onClick={() => setEditingBidder(null)}
-                  className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-white/10"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={editSaving}
-                  className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white hover:brightness-110 disabled:opacity-50"
-                >
-                  {editSaving ? 'Saving Changes...' : 'Save All Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </form>
+        )}
+      </ModalPortal>
 
       {/* Booster & Penalty Modal */}
-      {boosterBidder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-md rounded-2xl border border-amber-500/30 bg-[#0C1222] p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h3 className="font-geo text-lg font-extrabold uppercase text-white">
-                Booster &amp; Penalty — {boosterBidder.teamName}
-              </h3>
-              <button type="button" onClick={() => setBoosterBidder(null)} className="text-slate-400 hover:text-white">
-                <X className="h-5 w-5" />
-              </button>
+      <ModalPortal
+        open={Boolean(boosterBidder)}
+        onClose={() => setBoosterBidder(null)}
+        title={boosterBidder ? `Booster & Penalty — ${boosterBidder.teamName}` : 'Booster & Penalty'}
+        subtitle="Credit bonus purse or apply a deduction"
+        borderClass="border-amber-500/35"
+        maxWidthClass="max-w-md"
+        footer={
+          <div className="flex w-full items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => void handleApplyBooster(1)}
+              className="flex-1 rounded-xl bg-emerald-500 py-2.5 text-xs font-extrabold uppercase text-slate-950 hover:bg-emerald-400"
+            >
+              + Add Booster
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleApplyBooster(-1)}
+              className="flex-1 rounded-xl bg-rose-500 py-2.5 text-xs font-extrabold uppercase text-white hover:bg-rose-400"
+            >
+              - Apply Penalty
+            </button>
+          </div>
+        }
+      >
+        <div>
+          <label className="mb-1 block text-xs font-bold uppercase text-slate-600 dark:text-slate-400">
+            Amount ({settings.currencyLabel})
+          </label>
+          <input
+            type="number"
+            min={100}
+            step={1000}
+            value={boosterDelta}
+            onChange={(e) => setBoosterDelta(Number(e.target.value))}
+            className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2.5 text-sm font-bold text-slate-900 dark:text-white"
+          />
+        </div>
+      </ModalPortal>
+
+      {/* Invite Single Captain Modal */}
+      <ModalPortal
+        open={addModalOpen}
+        onClose={() => {
+          if (!provisioning) setAddModalOpen(false);
+        }}
+        title="Invite New Captain"
+        subtitle="Provision Captain portal credentials, purse & team logo"
+        maxWidthClass="max-w-2xl"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={provisioning}
+              onClick={() => setAddModalOpen(false)}
+              className="rounded-xl border border-slate-300 dark:border-white/15 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="invite-captain-form"
+              disabled={provisioning}
+              className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white shadow-glowKpfs hover:brightness-110 disabled:opacity-50"
+            >
+              {provisioning ? 'Sending Invite...' : 'Send Invite Email'}
+            </button>
+          </>
+        }
+      >
+        <form id="invite-captain-form" onSubmit={handleCreateSingleCaptain} autoComplete="off" className="space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                Captain Email *
+              </label>
+              <input
+                type="email"
+                name="captain_invite_email"
+                autoComplete="new-email"
+                required
+                placeholder="captain@example.com"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500"
+              />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                Amount ({settings.currencyLabel})
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                Username
+              </label>
+              <input
+                value={newUsername}
+                placeholder="auto from email"
+                onChange={(e) => setNewUsername(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 font-mono text-sm text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                Captain Name *
+              </label>
+              <input
+                required
+                value={newDisplay}
+                onChange={(e) => setNewDisplay(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                Team Name *
+              </label>
+              <input
+                required
+                value={newTeam}
+                onChange={(e) => setNewTeam(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                Password *
+              </label>
+              <input
+                required
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 font-mono text-sm text-amber-700 dark:text-amber-300"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                Starting Purse
               </label>
               <input
                 type="number"
-                min={100}
+                min={0}
                 step={1000}
-                value={boosterDelta}
-                onChange={(e) => setBoosterDelta(Number(e.target.value))}
-                className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2.5 text-sm text-white"
+                value={newPurse}
+                onChange={(e) => setNewPurse(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => void handleApplyBooster(1)}
-                className="rounded-xl bg-emerald-500 py-2.5 text-xs font-extrabold uppercase text-slate-950 hover:bg-emerald-400"
-              >
-                + Add Booster
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleApplyBooster(-1)}
-                className="rounded-xl bg-rose-500 py-2.5 text-xs font-extrabold uppercase text-white hover:bg-rose-400"
-              >
-                - Apply Penalty
-              </button>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-600 dark:text-slate-400">
+                Team Color
+              </label>
+              <input
+                type="color"
+                value={newColor}
+                onChange={(e) => setNewColor(e.target.value)}
+                className="h-10 w-full cursor-pointer rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50 dark:bg-slate-900"
+              />
             </div>
           </div>
-        </div>
-      )}
 
-      {/* Invite Single Captain Modal */}
-      {addModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-md rounded-2xl border border-white/15 bg-[#0C1222] p-6">
-            <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
-              <h3 className="font-geo text-lg font-extrabold uppercase text-white">
-                Invite New Captain
-              </h3>
-              <button type="button" onClick={() => setAddModalOpen(false)} className="text-slate-400 hover:text-white">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <form onSubmit={handleCreateSingleCaptain} autoComplete="off" className="space-y-3.5">
-              <div>
-                <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                  Captain Email *
-                </label>
-                <input
-                  type="email"
-                  name="captain_invite_email"
-                  autoComplete="new-email"
-                  required
-                  placeholder="captain@example.com"
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                  className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500"
+          {/* Mandatory Team Logo for New Captain Invite */}
+          <div
+            className={`rounded-xl border px-3 py-2.5 transition ${
+              inviteLogoError && !newTeamLogoUrl
+                ? 'border-rose-500/70 bg-rose-500/10'
+                : 'border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.03]'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <TeamLogoBadge
+                  teamCode={
+                    newTeam.trim().replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4) ||
+                    'TEAM'
+                  }
+                  teamColor={newColor}
+                  teamLogoUrl={newTeamLogoUrl}
+                  teamName={newTeam}
+                  size="lg"
                 />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Captain Name *
-                  </label>
-                  <input
-                    required
-                    value={newDisplay}
-                    onChange={(e) => setNewDisplay(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Team Name *
-                  </label>
-                  <input
-                    required
-                    value={newTeam}
-                    onChange={(e) => setNewTeam(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Username
-                  </label>
-                  <input
-                    value={newUsername}
-                    placeholder="auto from email"
-                    onChange={(e) => setNewUsername(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 font-mono text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Password *
-                  </label>
-                  <input
-                    required
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 font-mono text-sm text-amber-300"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Starting Purse
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={1000}
-                    value={newPurse}
-                    onChange={(e) => setNewPurse(Number(e.target.value))}
-                    className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-bold uppercase text-slate-400">
-                    Team Color
-                  </label>
-                  <input
-                    type="color"
-                    value={newColor}
-                    onChange={(e) => setNewColor(e.target.value)}
-                    className="h-9 w-full cursor-pointer rounded-xl border border-white/15 bg-slate-900"
-                  />
-                </div>
-              </div>
-
-              {/* Mandatory Team Logo for New Captain Invite */}
-              <div
-                className={`rounded-xl border p-3 transition ${
-                  inviteLogoError && !newTeamLogoUrl
-                    ? 'border-rose-500/70 bg-rose-500/10'
-                    : 'border-white/15 bg-white/[0.03]'
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <TeamLogoBadge
-                      teamCode={
-                        newTeam.trim().replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4) ||
-                        'TEAM'
-                      }
-                      teamColor={newColor}
-                      teamLogoUrl={newTeamLogoUrl}
-                      teamName={newTeam}
-                      size="xl"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold uppercase text-slate-300">
-                        Team Logo *
-                      </div>
-                      <p className="text-[11px] text-slate-400">
-                        {newTeamLogoUrl ? 'Logo cropped & set' : 'Required — upload & crop team logo'}
-                      </p>
-                    </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold uppercase text-slate-800 dark:text-slate-200">
+                    Team Logo *
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl border border-[#0DC0E8]/40 bg-[#0DC0E8]/15 px-3 py-1.5 text-xs font-bold text-[#0DC0E8] hover:bg-[#0DC0E8]/25">
-                      <Upload className="h-3.5 w-3.5" />
-                      {newTeamLogoUrl ? 'Change' : 'Upload'}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handleTeamLogoFileSelect('add')}
-                        className="hidden"
-                      />
-                    </label>
-                    {newTeamLogoUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setLogoCropState({ mode: 'add', src: newTeamLogoUrl })}
-                        className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/10"
-                        title="Re-crop Team Logo"
-                      >
-                        <Crop className="h-3.5 w-3.5 text-[#0DC0E8]" />
-                        Crop
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {inviteLogoError && !newTeamLogoUrl && (
-                  <p className="mt-2 text-[11px] font-semibold text-rose-300">
-                    Please upload &amp; crop a Team Logo to invite a new Captain.
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {newTeamLogoUrl ? 'Logo cropped & set' : 'Required — upload & crop team logo'}
                   </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl border border-[#0DC0E8]/40 bg-[#0DC0E8]/15 px-3 py-1.5 text-xs font-bold text-sky-700 dark:text-[#0DC0E8] hover:bg-[#0DC0E8]/25">
+                  <Upload className="h-3.5 w-3.5" />
+                  {newTeamLogoUrl ? 'Change' : 'Upload'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleTeamLogoFileSelect('add')}
+                    className="hidden"
+                  />
+                </label>
+                {newTeamLogoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setLogoCropState({ mode: 'add', src: newTeamLogoUrl })}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10"
+                    title="Re-crop Team Logo"
+                  >
+                    <Crop className="h-3.5 w-3.5 text-[#0DC0E8]" />
+                    Crop
+                  </button>
                 )}
               </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setAddModalOpen(false)} className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300">
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={provisioning}
-                  className="rounded-xl kpfs-gradient px-5 py-2 text-xs font-extrabold uppercase text-white disabled:opacity-50"
-                >
-                  {provisioning ? 'Sending Invite...' : 'Send Invite Email'}
-                </button>
-              </div>
-            </form>
+            </div>
+            {inviteLogoError && !newTeamLogoUrl && (
+              <p className="mt-2 text-[11px] font-semibold text-rose-600 dark:text-rose-300">
+                Please upload &amp; crop a Team Logo to invite a new Captain.
+              </p>
+            )}
           </div>
-        </div>
-      )}
+        </form>
+      </ModalPortal>
 
       {/* Delete Captain Confirmation Modal */}
-      {deletingBidder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-md rounded-2xl border border-rose-500/35 p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div className="flex items-center gap-2 text-rose-300">
-                <AlertTriangle className="h-5 w-5" />
-                <h3 className="font-geo text-lg font-extrabold uppercase text-white">
-                  Delete Captain?
-                </h3>
-              </div>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => setDeletingBidder(null)}
-                className="text-slate-400 hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="space-y-2 text-xs text-slate-300 leading-relaxed">
-              <p>
-                Remove <strong className="text-white">{deletingBidder.displayName}</strong> (
-                <strong className="text-[#0DC0E8]">{deletingBidder.teamName}</strong> •{' '}
-                {deletingBidder.email}) from the auction?
-              </p>
-              <p className="text-slate-400">
-                Their portal access &amp; login will be deleted, and any players won by this team will return to the Available pool.
-              </p>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => setDeletingBidder(null)}
-                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-white/10"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => void handleConfirmDeleteCaptain()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-extrabold uppercase text-white hover:bg-red-500 disabled:opacity-50"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                {deleting ? 'Deleting...' : 'Delete Captain'}
-              </button>
-            </div>
+      <ModalPortal
+        open={Boolean(deletingBidder)}
+        onClose={() => {
+          if (!deleting) setDeletingBidder(null);
+        }}
+        title="Delete Captain?"
+        icon={<AlertTriangle className="h-5 w-5 text-rose-500 dark:text-rose-400" />}
+        borderClass="border-rose-500/40"
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setDeletingBidder(null)}
+              className="rounded-xl border border-slate-300 dark:border-white/15 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => void handleConfirmDeleteCaptain()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-extrabold uppercase text-white hover:bg-red-500 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {deleting ? 'Deleting...' : 'Delete Captain'}
+            </button>
+          </>
+        }
+      >
+        {deletingBidder && (
+          <div className="space-y-2 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+            <p>
+              Remove <strong className="text-slate-900 dark:text-white">{deletingBidder.displayName}</strong> (
+              <strong className="text-sky-600 dark:text-[#0DC0E8]">{deletingBidder.teamName}</strong> •{' '}
+              {deletingBidder.email}) from the auction?
+            </p>
+            <p className="text-slate-500 dark:text-slate-400">
+              Their portal access &amp; login will be deleted, and any players won by this team will return to the Available pool.
+            </p>
           </div>
-        </div>
-      )}
+        )}
+      </ModalPortal>
 
       {/* Share Captain Invites Popup Modal */}
       {inviteModalCaptains && (

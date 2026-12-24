@@ -37,8 +37,7 @@ export type AdminTab =
   | 'players'
   | 'bidders'
   | 'settings'
-  | 'event'
-  | 'logs';
+  | 'event';
 
 export type ActivityLogCategory = 'player' | 'registration' | 'captain' | 'system';
 
