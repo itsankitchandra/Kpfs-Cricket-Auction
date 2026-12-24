@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { AdminSnapshot, LobbyReadiness } from '../../types/auction';
 import { auctionBackend } from '../../services/backend';
 import { useToast } from '../../context/ToastContext';
 import { AuctionDashboardsView } from '../../components/AuctionDashboardsView';
+import { useAdminPhotos } from './useAdminPhotos';
 
 interface AdminDraftMatrixTabProps {
   snapshot: AdminSnapshot;
@@ -19,6 +20,8 @@ export const AdminDraftMatrixTab: React.FC<AdminDraftMatrixTabProps> = ({
 }) => {
   const { showToast } = useToast();
   const { players, profiles, settings } = snapshot;
+  const finished = useMemo(() => players.filter((p) => p.status !== 'available'), [players]);
+  const boardPlayers = useAdminPhotos('players', players, finished);
 
   const teams = profiles
     .filter((u) => u.role === 'user')
@@ -47,7 +50,7 @@ export const AdminDraftMatrixTab: React.FC<AdminDraftMatrixTabProps> = ({
 
   return (
     <AuctionDashboardsView
-      players={players}
+      players={boardPlayers}
       teams={teams}
       currency={settings.currencyLabel}
       maxSquadSize={settings.maxSquadSize}

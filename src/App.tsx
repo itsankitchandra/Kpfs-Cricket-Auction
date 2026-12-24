@@ -6,10 +6,11 @@ import { ThemeProvider } from './context/ThemeContext';
 import { CaptainProfileSetupScreen } from './components/CaptainProfileSetupScreen';
 import { LoginPage } from './pages/LoginPage';
 import { AdminPortal } from './pages/AdminPortal';
-import { BidderPortal } from './pages/BidderPortal';
-import { RouletteOperatorPortal } from './pages/RouletteOperatorPortal';
-import { ProjectorPage } from './pages/ProjectorPage';
-import { PlayerRegisterPage } from './pages/PlayerRegisterPage';
+
+const BidderPortal = React.lazy(() => import('./pages/BidderPortal').then(m => ({ default: m.BidderPortal })));
+const RouletteOperatorPortal = React.lazy(() => import('./pages/RouletteOperatorPortal').then(m => ({ default: m.RouletteOperatorPortal })));
+const ProjectorPage = React.lazy(() => import('./pages/ProjectorPage').then(m => ({ default: m.ProjectorPage })));
+const PlayerRegisterPage = React.lazy(() => import('./pages/PlayerRegisterPage').then(m => ({ default: m.PlayerRegisterPage })));
 
 const ROLE_ALLOWED_ROUTES: Record<'admin' | 'roulette' | 'user', Set<string>> = {
   admin: new Set(['admin', 'projector', 'player-registration']),
@@ -222,7 +223,9 @@ export function App() {
     <ThemeProvider>
       <ToastProvider>
         <AuthProvider>
-          <AppRouter />
+          <React.Suspense fallback={<div className="min-h-screen stadium-bg grid place-items-center text-slate-400">Loading portal...</div>}>
+            <AppRouter />
+          </React.Suspense>
         </AuthProvider>
       </ToastProvider>
     </ThemeProvider>

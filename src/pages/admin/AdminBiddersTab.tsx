@@ -44,6 +44,7 @@ import {
   downloadSampleRosterWorkbook,
   parseRosterExcelFile,
 } from '../../utils/captainImport';
+import { useAdminPhotos } from './useAdminPhotos';
 
 interface AdminBiddersTabProps {
   snapshot: AdminSnapshot;
@@ -71,18 +72,20 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
   const excelInputRef = useRef<HTMLInputElement | null>(null);
   const [isDraggingExcel, setIsDraggingExcel] = useState(false);
 
+  const soldPlayers = useMemo(() => players.filter((p) => p.status === 'sold'), [players]);
+  const rosterPlayers = useAdminPhotos('players', soldPlayers);
   const playersByBidder = useMemo(() => {
     const map = new Map<string, Player[]>();
     for (const u of bidders) map.set(u.id, []);
-    for (const p of players) {
-      if (p.status === 'sold' && p.soldToUserId) {
+    for (const p of rosterPlayers) {
+      if (p.soldToUserId) {
         const list = map.get(p.soldToUserId) ?? [];
         list.push(p);
         map.set(p.soldToUserId, list);
       }
     }
     return map;
-  }, [bidders, players]);
+  }, [bidders, rosterPlayers]);
 
   const [editingBidder, setEditingBidder] = useState<Profile | null>(null);
   const [editDisplayName, setEditDisplayName] = useState('');

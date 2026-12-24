@@ -28,6 +28,7 @@ import {
   getIncrementForBid,
 } from '../../utils/auctionLogic';
 import { soundEngine } from '../../utils/sound';
+import { useAdminPhotos } from './useAdminPhotos';
 
 interface AdminStageTabProps {
   snapshot: AdminSnapshot;
@@ -59,10 +60,12 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
   const prevBidRef = useRef(stage.currentBid);
   const prevPlayerAudioRef = useRef<string | null>(stage.activePlayerId);
 
-  const activePlayer = useMemo(
-    () => players.find((p) => p.id === stage.activePlayerId) ?? null,
-    [players, stage.activePlayerId]
+  const displayedPlayers = useMemo(
+    () => players.filter((p) => rewindPageOpen ? p.status !== 'available' : p.id === stage.activePlayerId),
+    [players, stage.activePlayerId, rewindPageOpen]
   );
+  const playerCards = useAdminPhotos('players', players, displayedPlayers);
+  const activePlayer = playerCards.find((p) => p.id === stage.activePlayerId);
 
   const profileMap = useMemo(() => new Map(profiles.map((u) => [u.id, u])), [profiles]);
   const highestBidder = stage.highestBidderId ? profileMap.get(stage.highestBidderId) : undefined;
@@ -122,7 +125,7 @@ export const AdminStageTab: React.FC<AdminStageTabProps> = ({
   if (rewindPageOpen) {
     return (
       <AdminRewindPage
-        snapshot={snapshot}
+        snapshot={{ ...snapshot, players: playerCards }}
         onBack={() => setRewindPageOpen(false)}
         onRefresh={onRefresh}
       />

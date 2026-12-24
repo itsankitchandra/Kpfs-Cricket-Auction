@@ -316,9 +316,9 @@ class SupabaseBackend implements AuctionBackendAdapter {
   private rouletteSyncListeners = new Set<(payload: RoulettePreviewSyncPayload) => void>();
   private playerPhotoCache = new Map<string, string | null>();
   private playerPhotoBytesCache = new Map<string, number>();
-  private playerPhotoInFlight = new Set<string>();
+  private playerPhotoInFlight = new Map<string, Promise<void>>();
   private regPhotoCache = new Map<string, string | null>();
-  private regPhotoInFlight = new Set<string>();
+  private regPhotoInFlight = new Map<string, Promise<void>>();
 
   private syncPlayerRealtimeCache(payload: { new?: unknown; old?: unknown }) {
     const newRow = (payload.new && typeof payload.new === 'object' ? payload.new : null) as
@@ -344,15 +344,42 @@ class SupabaseBackend implements AuctionBackendAdapter {
     }
   }
 
-  private async fetchMissingPlayerPhotos(ids: string[]): Promise<void> {
-    if (!supabase || ids.length === 0) return;
-    const queued = ids.filter((id) => id && !this.playerPhotoInFlight.has(id));
-    if (queued.length === 0) return;
+  private async fetchPhotoBatches(kind: 'players' | 'registrations', ids: string[]): Promise<void> {
+    const client = supabase;
+    if (!client || ids.length === 0) return;
+    const pending = kind === 'players' ? this.playerPhotoInFlight : this.regPhotoInFlight;
+    // A new tab or filter may need photos already requested by the previous view.
+    const waiting = new Set<Promise<void>>();
+    const queued = ids.filter((id) => {
+      const request = pending.get(id);
+      if (request) waiting.add(request);
+      return id && !request;
+    });
+    if (queued.length) {
+      const request = this.loadPhotoRows(kind, queued).finally(() => {
+        for (const id of queued) pending.delete(id);
+      });
+      for (const id of queued) pending.set(id, request);
+      waiting.add(request);
+    }
+    await Promise.all(waiting);
+  }
 
-    for (const id of queued) this.playerPhotoInFlight.add(id);
+  private async loadPhotoRows(kind: 'players' | 'registrations', queued: string[]): Promise<void> {
+    if (!supabase) return;
     try {
-      for (let i = 0; i < queued.length; i += PHOTO_BATCH_SIZE) {
-        const chunk = queued.slice(i, i + PHOTO_BATCH_SIZE);
+      for (const chunk of chunkItems(queued, PHOTO_BATCH_SIZE)) {
+        if (kind === 'registrations') {
+          const { data, error } = await supabase
+            .from('player_registrations')
+            .select('id, photo_url')
+            .in('id', chunk);
+          if (error || !Array.isArray(data)) continue;
+          for (const item of data) {
+            if (item.id) this.regPhotoCache.set(String(item.id), item.photo_url ? String(item.photo_url) : null);
+          }
+          continue;
+        }
         const { data, error } = await supabase.rpc('get_player_photos', { p_ids: chunk });
         if (error || !Array.isArray(data)) continue;
         const seenInChunk = new Set<string>();
@@ -374,35 +401,6 @@ class SupabaseBackend implements AuctionBackendAdapter {
       }
     } catch {
       // Non-critical background hydration; next snapshot poll retries
-    } finally {
-      for (const id of queued) this.playerPhotoInFlight.delete(id);
-    }
-  }
-
-  private async fetchMissingRegPhotos(ids: string[]): Promise<void> {
-    if (!supabase || ids.length === 0) return;
-    const queued = ids.filter((id) => id && !this.regPhotoInFlight.has(id));
-    if (queued.length === 0) return;
-
-    for (const id of queued) this.regPhotoInFlight.add(id);
-    try {
-      for (let i = 0; i < queued.length; i += PHOTO_BATCH_SIZE) {
-        const chunk = queued.slice(i, i + PHOTO_BATCH_SIZE);
-        const { data, error } = await supabase
-          .from('player_registrations')
-          .select('id, photo_url')
-          .in('id', chunk);
-        if (error || !Array.isArray(data)) continue;
-        for (const item of data as Record<string, unknown>[]) {
-          const rid = String(item.id ?? '');
-          if (!rid) continue;
-          this.regPhotoCache.set(rid, item.photo_url ? String(item.photo_url) : null);
-        }
-      }
-    } catch {
-      // Non-critical background hydration; next snapshot poll retries
-    } finally {
-      for (const id of queued) this.regPhotoInFlight.delete(id);
     }
   }
 
@@ -434,30 +432,21 @@ class SupabaseBackend implements AuctionBackendAdapter {
     });
 
     if (missingIds.length > 0) {
-      void this.fetchMissingPlayerPhotos(missingIds);
+      void this.fetchPhotoBatches('players', missingIds);
     }
     return hydrated;
   }
 
-  private hydrateRegistrationRows(rawRows: Record<string, unknown>[]): PlayerRegistration[] {
-    const missingIds: string[] = [];
-    const hydrated = rawRows.map((row) => {
-      const mapped = mapRegistration(row);
-      if (mapped.photoUrl) {
-        this.regPhotoCache.set(mapped.id, mapped.photoUrl);
-        return mapped;
-      }
-      if (!this.regPhotoCache.has(mapped.id)) {
-        missingIds.push(mapped.id);
-      }
-      const cached = this.regPhotoCache.get(mapped.id);
-      return cached ? { ...mapped, photoUrl: cached } : mapped;
-    });
-
-    if (missingIds.length > 0) {
-      void this.fetchMissingRegPhotos(missingIds);
+  async fetchAdminPhotos(kind: 'players' | 'registrations', ids: string[]): Promise<Map<string, string>> {
+    const cache = kind === 'players' ? this.playerPhotoCache : this.regPhotoCache;
+    const missing = ids.filter((id) => !cache.has(id));
+    await this.fetchPhotoBatches(kind, missing);
+    const photos = new Map<string, string>();
+    for (const id of ids) {
+      const url = cache.get(id);
+      if (url) photos.set(id, url);
     }
-    return hydrated;
+    return photos;
   }
 
   private normalizePreviewPayload(raw: Partial<RoulettePreviewSyncPayload>): RoulettePreviewSyncPayload {
@@ -659,11 +648,23 @@ class SupabaseBackend implements AuctionBackendAdapter {
     return allRows;
   }
 
-  async fetchAdminSnapshot(): Promise<AdminSnapshot> {
+  async fetchAdminRegistrations(): Promise<PlayerRegistration[]> {
     const client = this.requireClient();
-    const [settingsRes, stateRes, playerRows, profileRows, bidsRes, regRows] = await Promise.all([
+    const rows = await this.fetchAllPagedRows((from, to) =>
+      client
+        .from('player_registrations')
+        .select(REG_LIGHT_COLS)
+        .order('created_at', { ascending: false })
+        .range(from, to)
+    );
+    return rows.map(mapRegistration);
+  }
+
+  async fetchAdminSnapshot(): Promise<Omit<AdminSnapshot, 'registrations'>> {
+    const client = this.requireClient();
+    const [settingsRes, live, playerRows, profileRows] = await Promise.all([
       client.from('auction_settings').select('*').eq('id', 1).single(),
-      client.from('auction_state').select('*').eq('id', 1).single(),
+      this.fetchAdminLiveFeed(),
       this.fetchAllPagedRows((from, to) =>
         client
           .from('players')
@@ -674,30 +675,16 @@ class SupabaseBackend implements AuctionBackendAdapter {
       this.fetchAllPagedRows((from, to) =>
         client.from('profiles').select('*').order('created_at', { ascending: true }).range(from, to)
       ),
-      client.from('bids').select('*').order('created_at', { ascending: false }).limit(300),
-      this.fetchAllPagedRows((from, to) =>
-        client
-          .from('player_registrations')
-          .select(REG_LIGHT_COLS)
-          .order('created_at', { ascending: false })
-          .range(from, to)
-      ),
     ]);
 
     if (settingsRes.error) throw new Error(settingsRes.error.message);
-    if (stateRes.error) throw new Error(stateRes.error.message);
-    if (bidsRes.error) throw new Error(bidsRes.error.message);
-
-    const stageRow = stateRes.data as Record<string, unknown> | null;
-    const stage = mapAdminStage(stageRow);
-    const bids = (bidsRes.data ?? []).map((b) => mapBid(b as Record<string, unknown>));
     const parsedSettings = mapSettings(settingsRes.data as Record<string, unknown> | null);
     const fallbackLogos = parsedSettings.eventProfile?.teamLogos;
 
     return {
       settings: parsedSettings,
-      stage,
-      players: this.hydratePlayerRows(playerRows as Record<string, unknown>[]),
+      ...live,
+      players: playerRows.map(mapPlayer),
       profiles: (profileRows as Record<string, unknown>[]).map((u) => {
         const mapped = mapProfile(u);
         if (!mapped.teamLogoUrl && fallbackLogos?.[mapped.id]) {
@@ -705,8 +692,6 @@ class SupabaseBackend implements AuctionBackendAdapter {
         }
         return mapped;
       }),
-      bids,
-      registrations: this.hydrateRegistrationRows(regRows as Record<string, unknown>[]),
     };
   }
 
@@ -824,8 +809,9 @@ class SupabaseBackend implements AuctionBackendAdapter {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'auction_state' },
         (payload) => {
-          if (payload.new && typeof payload.new === 'object') {
-            handlers?.onStageChange?.(mapAdminStage(payload.new as Record<string, unknown>));
+          if (handlers?.onStageChange && payload.eventType !== 'DELETE') {
+            handlers.onStageChange(mapAdminStage(payload.new as Record<string, unknown>));
+            return;
           }
           onUpdate();
         }
@@ -834,8 +820,9 @@ class SupabaseBackend implements AuctionBackendAdapter {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'bids' },
         (payload) => {
-          if (payload.new && typeof payload.new === 'object') {
-            handlers?.onBidInsert?.(mapBid(payload.new as Record<string, unknown>));
+          if (handlers?.onBidInsert && payload.new) {
+            handlers.onBidInsert(mapBid(payload.new as Record<string, unknown>));
+            return;
           }
           onUpdate();
         }
@@ -845,7 +832,13 @@ class SupabaseBackend implements AuctionBackendAdapter {
         this.syncPlayerRealtimeCache(payload);
         onUpdate();
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, (payload) => {
+        if (handlers?.onProfileUpdate && payload.eventType === 'UPDATE') {
+          handlers.onProfileUpdate(mapProfile(payload.new));
+        } else {
+          onUpdate();
+        }
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, onUpdate)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'player_registrations' }, (payload) => {
         const regNew = (payload.new && typeof payload.new === 'object' ? payload.new : null) as
@@ -859,9 +852,9 @@ class SupabaseBackend implements AuctionBackendAdapter {
             this.regPhotoCache.delete(rid);
           }
         }
-        onUpdate();
+        (handlers?.onRegistrationChange ?? onUpdate)();
       })
-      .subscribe();
+      .subscribe((status) => handlers?.onConnectionChange?.(status === 'SUBSCRIBED'));
 
     return () => {
       void client.removeChannel(channel);

@@ -45,6 +45,7 @@ import {
 } from '../../utils/duplicatePlayers';
 import { createEventProfile } from '../../utils/auctionLogic';
 import { exportPlayersPoolExcel } from '../../utils/playersExport';
+import { useAdminPhotos } from './useAdminPhotos';
 
 interface AdminPlayersTabProps {
   snapshot: AdminSnapshot;
@@ -381,6 +382,11 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
         (r.phone ? r.phone.toLowerCase().includes(q) : false)
     );
   }, [registrations, regFilter, regSearch]);
+  const displayedRegs = useMemo(
+    () => showApprovalPage ? visibleRegs.slice(0, regRenderLimit) : [],
+    [showApprovalPage, visibleRegs, regRenderLimit]
+  );
+  const registrationCards = useAdminPhotos('registrations', displayedRegs);
 
   const validSelectedRegIds = useMemo(() => {
     const existing = new Set(registrations.map((r) => r.id));
@@ -559,12 +565,6 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
 
   const profileMap = useMemo(() => new Map(profiles.map((u) => [u.id, u])), [profiles]);
 
-  const duplicateGroups = useMemo(() => findDuplicatePlayerGroups(players), [players]);
-  const duplicateLookup = useMemo(
-    () => buildDuplicateLookupMap(duplicateGroups),
-    [duplicateGroups]
-  );
-
   const counts = useMemo(() => {
     let available = 0;
     let sold = 0;
@@ -585,6 +585,20 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
       return true;
     });
   }, [players, search, statusFilter, roleFilter]);
+  const displayedPlayers = useMemo(
+    () => showApprovalPage ? [] : duplicatesModalOpen ? players : filtered.slice(0, poolRenderLimit),
+    [showApprovalPage, duplicatesModalOpen, players, filtered, poolRenderLimit]
+  );
+  const playerCards = useAdminPhotos('players', players, displayedPlayers);
+  const duplicateGroups = useMemo(() => findDuplicatePlayerGroups(playerCards), [playerCards]);
+  const duplicateLookup = useMemo(
+    () => buildDuplicateLookupMap(duplicateGroups),
+    [duplicateGroups]
+  );
+  const playerRows = useMemo(() => {
+    const byId = new Map(playerCards.map((player) => [player.id, player]));
+    return filtered.slice(0, poolRenderLimit).map((player) => byId.get(player.id) ?? player);
+  }, [playerCards, filtered, poolRenderLimit]);
 
   const validSelectedIds = useMemo(() => {
     const existing = new Set(players.map((p) => p.id));
@@ -1062,7 +1076,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
           ) : (
             <>
               <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                {visibleRegs.slice(0, regRenderLimit).map((reg) => {
+                {registrationCards.map((reg) => {
                   const empNorm = normalizeEmployeeId(reg.employeeId);
                   const hasDupId = Boolean(
                     empNorm &&
@@ -1470,7 +1484,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
                   </td>
                 </tr>
               ) : (
-                filtered.slice(0, poolRenderLimit).map((p) => {
+                playerRows.map((p) => {
                   const winner = p.soldToUserId ? profileMap.get(p.soldToUserId) : undefined;
                   return (
                     <PlayerPoolRow
@@ -1764,7 +1778,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
       <PlayerDuplicatesModal
         open={duplicatesModalOpen}
         groups={duplicateGroups}
-        allPlayers={players}
+        allPlayers={playerCards}
         profileMap={profileMap}
         currencyLabel={settings.currencyLabel}
         onClose={() => setDuplicatesModalOpen(false)}

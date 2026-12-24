@@ -146,6 +146,9 @@ export interface UpdateCaptainInput {
 export interface AdminRealtimeHandlers {
   onBidInsert?: (bid: BidRecord) => void;
   onStageChange?: (stage: AuctionAdminState) => void;
+  onRegistrationChange?: () => void;
+  onProfileUpdate?: (profile: Profile) => void;
+  onConnectionChange?: (connected: boolean) => void;
 }
 
 export interface AuctionBackendAdapter {
@@ -162,7 +165,9 @@ export interface AuctionBackendAdapter {
   }): Promise<Profile>;
 
   // Admin APIs
-  fetchAdminSnapshot(): Promise<AdminSnapshot>;
+  fetchAdminSnapshot(): Promise<Omit<AdminSnapshot, 'registrations'>>;
+  fetchAdminRegistrations(): Promise<AdminSnapshot['registrations']>;
+  fetchAdminPhotos(kind: 'players' | 'registrations', ids: string[]): Promise<Map<string, string>>;
   fetchActivityLogs(): Promise<ActivityLogEntry[]>;
   fetchDeletedPlayersTrash(): Promise<DeletedPlayerTrashItem[]>;
   restoreDeletedPlayer(trashId: string): Promise<void>;

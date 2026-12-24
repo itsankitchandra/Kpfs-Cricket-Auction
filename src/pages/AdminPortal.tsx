@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   BarChart3,
@@ -15,18 +15,19 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { auctionBackend } from '../services/backend';
-import { AdminSnapshot, AdminTab, LobbyReadiness } from '../types/auction';
+import { AdminSnapshot, AdminTab, LobbyReadiness, Profile } from '../types/auction';
 import { createEventProfile, syncDocumentTitle } from '../utils/auctionLogic';
 import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { CenterCasinoRouletteStage } from '../components/CenterCasinoRouletteStage';
 import { AdminStageTab } from './admin/AdminStageTab';
-import { AdminDraftMatrixTab } from './admin/AdminDraftMatrixTab';
-import { AdminPlayersTab } from './admin/AdminPlayersTab';
-import { AdminBiddersTab } from './admin/AdminBiddersTab';
-import { AdminRulesResultsTab } from './admin/AdminRulesResultsTab';
-import { AdminEventProfileTab } from './admin/AdminEventProfileTab';
-import { AdminAccountControlPanel } from '../components/AdminAccountControlPanel';
+
+const AdminDraftMatrixTab = React.lazy(() => import('./admin/AdminDraftMatrixTab').then(m => ({ default: m.AdminDraftMatrixTab })));
+const AdminPlayersTab = React.lazy(() => import('./admin/AdminPlayersTab').then(m => ({ default: m.AdminPlayersTab })));
+const AdminBiddersTab = React.lazy(() => import('./admin/AdminBiddersTab').then(m => ({ default: m.AdminBiddersTab })));
+const AdminRulesResultsTab = React.lazy(() => import('./admin/AdminRulesResultsTab').then(m => ({ default: m.AdminRulesResultsTab })));
+const AdminEventProfileTab = React.lazy(() => import('./admin/AdminEventProfileTab').then(m => ({ default: m.AdminEventProfileTab })));
+const AdminAccountControlPanel = React.lazy(() => import('../components/AdminAccountControlPanel').then(m => ({ default: m.AdminAccountControlPanel })));
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'stage', label: 'Stage', icon: Gavel },
@@ -48,7 +49,20 @@ const EMPTY_READINESS: LobbyReadiness = {
 export const AdminPortal: React.FC = () => {
   const { profile, signOut } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>('stage');
-  const [snapshot, setSnapshot] = useState<AdminSnapshot | null>(null);
+  const [core, setSnapshot] = useState<Omit<AdminSnapshot, 'registrations'> | null>(null);
+  const [registrations, setRegistrations] = useState<AdminSnapshot['registrations'] | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [registrationsFailed, setRegistrationsFailed] = useState(false);
+  const snapshot = useMemo(
+    () => core && { ...core, registrations: registrations ?? [] },
+    [core, registrations]
+  );
+  const soldCount = useMemo(() => core?.players.filter((p) => p.status === 'sold').length ?? 0, [core?.players]);
+  const bidderCount = useMemo(() => core?.profiles.filter((p) => p.role === 'user').length ?? 0, [core?.profiles]);
+  const pendingRegistrationCount = useMemo(
+    () => registrations?.filter((r) => r.status === 'pending').length ?? 0,
+    [registrations]
+  );
   const [readiness, setReadiness] = useState<LobbyReadiness>(EMPTY_READINESS);
   const [realtimeOnlineIds, setRealtimeOnlineIds] = useState<string[]>([]);
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -57,37 +71,91 @@ export const AdminPortal: React.FC = () => {
   const refreshInFlightRef = useRef(false);
   const queuedRefreshRef = useRef(false);
   const liveInFlightRef = useRef(false);
+  const liveRevision = useRef(0);
+  const initialLiveSyncNeeded = useRef(false);
+  const registrationRequest = useRef<Promise<void> | null>(null);
+  const registrationQueued = useRef(false);
+  const readinessInFlight = useRef(false);
   const activeTabRef = useRef<AdminTab>(activeTab);
   activeTabRef.current = activeTab;
-  const realtimeSyncTimerRef = useRef<number | null>(null);
 
-  const refresh = useCallback(async () => {
+  const refreshRegistrations = useCallback((): Promise<void> => {
+    if (registrationRequest.current) {
+      registrationQueued.current = true;
+      return registrationRequest.current;
+    }
+    registrationRequest.current = auctionBackend.fetchAdminRegistrations()
+      .then((rows) => {
+        setRegistrations(rows);
+        setRegistrationsFailed(false);
+      })
+      .catch(() => setRegistrationsFailed(true))
+      .finally(() => {
+        registrationRequest.current = null;
+        if (registrationQueued.current) {
+          registrationQueued.current = false;
+          return refreshRegistrations();
+        }
+      });
+    return registrationRequest.current;
+  }, []);
+
+  const refreshReadiness = useCallback(async () => {
+    if (readinessInFlight.current) return;
+    readinessInFlight.current = true;
+    try {
+      setReadiness(await auctionBackend.fetchLobbyReadiness());
+    } catch {
+      // Preserve the last known lobby status during transient network failures.
+    } finally {
+      readinessInFlight.current = false;
+    }
+  }, []);
+
+  const refreshCore = useCallback(async () => {
     if (refreshInFlightRef.current) {
       queuedRefreshRef.current = true;
       return;
     }
     refreshInFlightRef.current = true;
+    const revision = ++liveRevision.current;
     try {
-      const [data, ready] = await Promise.all([
-        auctionBackend.fetchAdminSnapshot(),
-        auctionBackend.fetchLobbyReadiness().catch(() => EMPTY_READINESS),
-      ]);
-      setSnapshot(data);
-      setReadiness(ready);
+      const data = await auctionBackend.fetchAdminSnapshot();
+      // Don't let a slow snapshot roll the stage back over a newer realtime bid.
+      const newerLiveData = revision !== liveRevision.current;
+      initialLiveSyncNeeded.current = newerLiveData;
+      setSnapshot((prev) => newerLiveData && prev
+        ? { ...data, stage: prev.stage, bids: prev.bids }
+        : data
+      );
+      setLoadFailed(false);
+    } catch {
+      setLoadFailed(true);
     } finally {
       refreshInFlightRef.current = false;
       if (queuedRefreshRef.current) {
         queuedRefreshRef.current = false;
-        void refresh();
+        void refreshCore();
       }
     }
   }, []);
 
+  const refresh = useCallback(async () => {
+    void refreshReadiness();
+    if (activeTabRef.current === 'players') {
+      await Promise.all([refreshCore(), refreshRegistrations()]);
+    } else {
+      await refreshCore();
+    }
+  }, [refreshCore, refreshReadiness, refreshRegistrations]);
+
   const refreshLiveFeed = useCallback(async () => {
-    if (liveInFlightRef.current) return;
+    if (liveInFlightRef.current || refreshInFlightRef.current) return;
     liveInFlightRef.current = true;
+    const revision = liveRevision.current;
     try {
       const tick = await auctionBackend.fetchAdminLiveFeed();
+      if (revision !== liveRevision.current) return;
       setSnapshot((prev) => {
         if (!prev) return prev;
         const s0 = prev.stage;
@@ -98,6 +166,9 @@ export const AdminPortal: React.FC = () => {
           s0.currentBid === s1.currentBid &&
           s0.bidCount === s1.bidCount &&
           s0.highestBidderId === s1.highestBidderId &&
+          s0.roundEndsAt === s1.roundEndsAt &&
+          s0.pausedRemainingSeconds === s1.pausedRemainingSeconds &&
+          s0.rouletteCueAt === s1.rouletteCueAt &&
           s0.rouletteOpen === s1.rouletteOpen &&
           s0.rouletteSpinId === s1.rouletteSpinId;
         const bidsSame =
@@ -118,34 +189,64 @@ export const AdminPortal: React.FC = () => {
     }
   }, []);
 
+  const initialized = core !== null;
+  useEffect(() => {
+    // Realtime events that arrived before the first snapshot had no state to update.
+    if (initialized && initialLiveSyncNeeded.current) void refreshLiveFeed();
+  }, [initialized, refreshLiveFeed]);
+
   useEffect(() => {
     if (!profile || !profile.approved || profile.role !== 'admin') return undefined;
-    void refresh();
+    const syncAll = () => {
+      void refreshCore();
+      void refreshRegistrations();
+      void refreshReadiness();
+    };
+    syncAll();
+    let connected = false;
+    let coreTimer: number | undefined;
+    let registrationTimer: number | undefined;
 
     const scheduleRealtimeRefresh = () => {
-      if (realtimeSyncTimerRef.current !== null) {
-        window.clearTimeout(realtimeSyncTimerRef.current);
-      }
-      realtimeSyncTimerRef.current = window.setTimeout(() => {
-        realtimeSyncTimerRef.current = null;
-        if (activeTabRef.current === 'stage') {
-          void refreshLiveFeed();
-        }
-        void refresh();
-      }, 160);
+      if (document.hidden || coreTimer !== undefined) return;
+      coreTimer = window.setTimeout(() => {
+        coreTimer = undefined;
+        if (!document.hidden) void refreshCore();
+      }, 300);
     };
 
     const unsub = auctionBackend.subscribeAdmin(
       scheduleRealtimeRefresh,
       {
+        onConnectionChange: (online) => { connected = online; },
+        onRegistrationChange: () => {
+          if (document.hidden || registrationTimer !== undefined) return;
+          registrationTimer = window.setTimeout(() => {
+            registrationTimer = undefined;
+            if (!document.hidden) void refreshRegistrations();
+          }, 300);
+        },
+        onProfileUpdate: (updated) => {
+          // Captain heartbeats change last_seen_at, not the displayed profile.
+          setSnapshot((prev) => {
+            const current = prev?.profiles.find((p) => p.id === updated.id);
+            if (!prev || !current) return prev;
+            const next = { ...updated, teamLogoUrl: updated.teamLogoUrl || prev.settings.eventProfile?.teamLogos?.[updated.id] };
+            if ((Object.keys(next) as (keyof Profile)[]).every((key) => current[key] === next[key])) return prev;
+            return { ...prev, profiles: prev.profiles.map((p) => p.id === next.id ? next : p) };
+          });
+        },
         onBidInsert: (bid) => {
+          liveRevision.current++;
           setSnapshot((prev) => {
             if (!prev) return prev;
             const exists = prev.bids.some((b) => b.id === bid.id);
-            const nextBids = exists ? prev.bids : [bid, ...prev.bids].slice(0, 120);
+            if (exists) return prev;
+            const nextBids = [bid, ...prev.bids].slice(0, 300);
             const shouldBumpStage =
               prev.stage.activePlayerId === bid.playerId &&
-              bid.amount >= prev.stage.currentBid;
+              (bid.amount > prev.stage.currentBid ||
+                (bid.amount === prev.stage.currentBid && prev.stage.bidCount === 0));
             return {
               ...prev,
               bids: nextBids,
@@ -154,13 +255,14 @@ export const AdminPortal: React.FC = () => {
                     ...prev.stage,
                     currentBid: bid.amount,
                     highestBidderId: bid.userId,
-                    bidCount: exists ? prev.stage.bidCount : prev.stage.bidCount + 1,
+                    bidCount: prev.stage.bidCount + 1,
                   }
                 : prev.stage,
             };
           });
         },
         onStageChange: (nextStage) => {
+          liveRevision.current++;
           setSnapshot((prev) => (prev ? { ...prev, stage: nextStage } : prev));
         },
       }
@@ -168,33 +270,33 @@ export const AdminPortal: React.FC = () => {
     const unsubPresence = auctionBackend.subscribeLobbyPresence(profile, (ids) => {
       setRealtimeOnlineIds(ids);
     });
-    const liveInterval = window.setInterval(() => {
-      if (activeTabRef.current === 'stage') {
+    let seconds = 0;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      seconds++;
+      if (seconds % 15 === 0) {
+        if (!refreshInFlightRef.current) void refreshCore();
+        if (!registrationRequest.current) void refreshRegistrations();
+      } else if (activeTabRef.current === 'stage' && (!connected || seconds % 5 === 0)) {
         void refreshLiveFeed();
       }
-    }, 500);
-    const fullInterval = window.setInterval(() => {
-      if (activeTabRef.current === 'stage' || !refreshInFlightRef.current) {
-        void refresh();
-      }
-    }, 2000);
+      if (seconds % 5 === 0) void refreshReadiness();
+    }, 1000);
+    const resume = () => {
+      if (document.hidden) return;
+      seconds = 0;
+      syncAll();
+    };
+    document.addEventListener('visibilitychange', resume);
     return () => {
-      if (realtimeSyncTimerRef.current !== null) {
-        window.clearTimeout(realtimeSyncTimerRef.current);
-        realtimeSyncTimerRef.current = null;
-      }
+      document.removeEventListener('visibilitychange', resume);
+      window.clearTimeout(coreTimer);
+      window.clearTimeout(registrationTimer);
       unsub();
       unsubPresence();
-      window.clearInterval(liveInterval);
-      window.clearInterval(fullInterval);
+      window.clearInterval(timer);
     };
-  }, [profile, refresh, refreshLiveFeed]);
-
-  useEffect(() => {
-    if (activeTab === 'stage' && profile?.role === 'admin') {
-      void refreshLiveFeed();
-    }
-  }, [activeTab, profile?.role, refreshLiveFeed]);
+  }, [profile?.id, profile?.approved, profile?.role, profile?.teamName, refreshCore, refreshLiveFeed, refreshReadiness, refreshRegistrations]);
 
   // Auto-return stage & projector back to centered Roulette Wheel ~3.1s after SOLD / UNSOLD verdict
   useEffect(() => {
@@ -229,16 +331,12 @@ export const AdminPortal: React.FC = () => {
   if (!snapshot) {
     return (
       <div className="min-h-screen stadium-bg flex items-center justify-center text-slate-400 text-sm">
-        Loading Admin Command Center...
+        {loadFailed ? (
+          <button type="button" onClick={() => void refreshCore()}>Unable to load auction. Retry</button>
+        ) : 'Loading Admin Command Center...'}
       </div>
     );
   }
-
-  const soldCount = snapshot.players.filter((p) => p.status === 'sold').length;
-  const bidderCount = snapshot.profiles.filter((p) => p.role === 'user').length;
-  const pendingRegistrationCount = Array.isArray(snapshot.registrations)
-    ? snapshot.registrations.filter((r) => r.status === 'pending').length
-    : 0;
 
   return (
     <div className="min-h-screen stadium-bg text-slate-100 flex flex-col">
@@ -282,7 +380,10 @@ export const AdminPortal: React.FC = () => {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => {
+                    if (tab.id === 'stage' && activeTab !== 'stage') void refreshLiveFeed();
+                    setActiveTab(tab.id);
+                  }}
                   className={`relative h-8 flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold transition ${
                     showPendingBadge ? 'mr-1' : ''
                   } ${
@@ -357,47 +458,55 @@ export const AdminPortal: React.FC = () => {
       </header>
 
       <main className="w-full flex-1 flex flex-col min-h-0 px-4 py-4 sm:px-6 lg:px-8">
-        {activeTab === 'stage' && (
-          <AdminStageTab
-            snapshot={snapshot}
-            readiness={readiness}
-            realtimeOnlineIds={realtimeOnlineIds}
-            soundEnabled={soundEnabled}
-            onRefresh={refresh}
-          />
+        {loadFailed && (
+          <button type="button" className="text-amber-400" onClick={() => void refreshCore()}>
+            Auction refresh failed. Showing previous data. Retry
+          </button>
         )}
-        {activeTab === 'dashboards' && (
-          <AdminDraftMatrixTab
-            snapshot={snapshot}
-            readiness={readiness}
-            realtimeOnlineIds={realtimeOnlineIds}
-            onRefresh={refresh}
-          />
-        )}
-        {activeTab === 'players' && (
-          <AdminPlayersTab
-            snapshot={snapshot}
-            onRefresh={refresh}
-          />
-        )}
-        {activeTab === 'bidders' && (
-          <AdminBiddersTab snapshot={snapshot} onRefresh={refresh} />
-        )}
-        {activeTab === 'settings' && (
-          <AdminRulesResultsTab snapshot={snapshot} onRefresh={refresh} />
-        )}
-        {activeTab === 'event' && (
-          <AdminEventProfileTab snapshot={snapshot} onRefresh={refresh} />
-        )}
+        <React.Suspense fallback={<div className="p-4 text-slate-400">Loading tab...</div>}>
+          {activeTab === 'stage' && (
+            <AdminStageTab
+              snapshot={snapshot}
+              readiness={readiness}
+              realtimeOnlineIds={realtimeOnlineIds}
+              soundEnabled={soundEnabled}
+              onRefresh={refresh}
+            />
+          )}
+          {activeTab === 'dashboards' && (
+            <AdminDraftMatrixTab
+              snapshot={snapshot}
+              readiness={readiness}
+              realtimeOnlineIds={realtimeOnlineIds}
+              onRefresh={refresh}
+            />
+          )}
+          {activeTab === 'players' && !registrations && !registrationsFailed && <p>Loading registrations...</p>}
+          {activeTab === 'players' && registrationsFailed && (
+            <button type="button" className="text-amber-400" onClick={() => void refreshRegistrations()}>
+              Registration refresh failed. Retry
+            </button>
+          )}
+          {activeTab === 'players' && registrations && (
+            <AdminPlayersTab snapshot={snapshot} onRefresh={refresh} />
+          )}
+          {activeTab === 'bidders' && <AdminBiddersTab snapshot={snapshot} onRefresh={refresh} />}
+          {activeTab === 'settings' && <AdminRulesResultsTab snapshot={snapshot} onRefresh={refresh} />}
+          {activeTab === 'event' && <AdminEventProfileTab snapshot={snapshot} onRefresh={refresh} />}
+        </React.Suspense>
       </main>
 
-      <AdminAccountControlPanel
-        open={accountControlOpen}
-        onClose={() => setAccountControlOpen(false)}
-        snapshot={snapshot}
-        readiness={readiness}
-        onRefreshSnapshot={refresh}
-      />
+      {accountControlOpen && (
+        <React.Suspense fallback={<div className="fixed inset-0 z-50 grid place-items-center bg-black/50">Loading settings...</div>}>
+          <AdminAccountControlPanel
+            open
+            onClose={() => setAccountControlOpen(false)}
+            snapshot={snapshot}
+            readiness={readiness}
+            onRefreshSnapshot={refresh}
+          />
+        </React.Suspense>
+      )}
 
       {snapshot.stage.rouletteOpen && snapshot.stage.rouletteSpinId && (() => {
         const wheelTheme = createEventProfile(
