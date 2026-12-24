@@ -314,6 +314,8 @@ const PLAYER_LIGHT_COLS =
   'id, name, employee_id, role, category, tier, country, base_price, matches, runs, wickets, strike_rate, economy, status, sold_to_user_id, sold_price, sold_at, created_at';
 const REG_LIGHT_COLS =
   'id, name, employee_id, email, phone, role, category, tier, country, matches, runs, wickets, strike_rate, economy, status, source, invite_sent_at, approved_player_id, approved_at, created_at';
+const SETTINGS_LIGHT_COLS =
+  'id, auction_name, currency_label, timer_duration, auto_reset_last_5s, auto_reset_seconds, default_base_price, slabs, updated_at, min_squad_size, max_squad_size, auction_theme, overlay_theme, order_mode, auto_next_player, show_sponsor, category_rules';
 const PHOTO_BATCH_SIZE = 25;
 
 class SupabaseBackend implements AuctionBackendAdapter {
@@ -326,6 +328,31 @@ class SupabaseBackend implements AuctionBackendAdapter {
   private rouletteLocalChannel: BroadcastChannel | null = null;
   private pendingRoulettePayload: RoulettePreviewSyncPayload | null = null;
   private rouletteSyncListeners = new Set<(payload: RoulettePreviewSyncPayload) => void>();
+  private settingsRowCache: { updatedAt: string; row: Record<string, unknown> } | null = null;
+
+  /**
+   * The settings row carries the uploaded team logos inside `sponsors` (over 1 MB), so check the small
+   * columns first and only download `sponsors` again when `updated_at` shows the row really changed.
+   */
+  private async fetchSettingsRow(): Promise<{
+    data: Record<string, unknown> | null;
+    error: { message: string } | null;
+  }> {
+    const client = this.requireClient();
+    const light = await client.from('auction_settings').select(SETTINGS_LIGHT_COLS).eq('id', 1).single();
+    const lightRow = light.data as Record<string, unknown> | null;
+    const updatedAt = String(lightRow?.updated_at ?? '');
+    if (!light.error && lightRow && updatedAt && this.settingsRowCache?.updatedAt === updatedAt) {
+      return { data: { ...this.settingsRowCache.row, ...lightRow }, error: null };
+    }
+    const full = await client.from('auction_settings').select('*').eq('id', 1).single();
+    const fullRow = full.data as Record<string, unknown> | null;
+    if (!full.error && fullRow) {
+      this.settingsRowCache = { updatedAt: String(fullRow.updated_at ?? ''), row: fullRow };
+    }
+    return { data: fullRow, error: full.error };
+  }
+
   private playerPhotoCache = new Map<string, string | null>();
   private playerPhotoBytesCache = new Map<string, number>();
   private playerPhotoInFlight = new Map<string, Promise<void>>();
@@ -685,7 +712,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
   async fetchAdminSnapshot(): Promise<Omit<AdminSnapshot, 'registrations'>> {
     const client = this.requireClient();
     const [settingsRes, live, playerRows, profileRows] = await Promise.all([
-      client.from('auction_settings').select('*').eq('id', 1).single(),
+      this.fetchSettingsRow(),
       this.fetchAdminLiveFeed(),
       this.fetchAllPagedRows((from, to) =>
         client
@@ -1886,15 +1913,11 @@ class SupabaseBackend implements AuctionBackendAdapter {
   }
 
   async fetchEventProfile(): Promise<EventProfile> {
-    const { data, error } = await this.requireClient()
-      .from('auction_settings')
-      .select('auction_name, sponsors')
-      .eq('id', 1)
-      .maybeSingle();
+    const { data, error } = await this.fetchSettingsRow();
     if (error) {
       throw new Error(error.message);
     }
-    return mapSettings((data as Record<string, unknown> | null) ?? null).eventProfile ?? DEFAULT_EVENT_PROFILE;
+    return mapSettings(data ?? null).eventProfile ?? DEFAULT_EVENT_PROFILE;
   }
 
   subscribeEventProfile(onUpdate: () => void, onConnection: (connected: boolean) => void): () => void {
@@ -2183,7 +2206,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
   async fetchUserSnapshot(userId: string): Promise<UserSnapshot> {
     const client = this.requireClient();
     const [settingsRes, publicRes, myStatusRes, wonRows] = await Promise.all([
-      client.from('auction_settings').select('*').eq('id', 1).single(),
+      this.fetchSettingsRow(),
       client.from('auction_public_state').select('*').eq('id', 1).single(),
       client.rpc('get_my_bid_status'),
       this.fetchAllPagedRows((from, to) =>
