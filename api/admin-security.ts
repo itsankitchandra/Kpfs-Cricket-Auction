@@ -79,6 +79,10 @@ async function readFallbackDevices(supabaseAdmin: any): Promise<any[]> {
   }
 }
 
+const FALLBACK_DEVICES_CACHE_MS = 60_000;
+const FALLBACK_DEVICE_TOUCH_MS = 10 * 60_000;
+let fallbackDevicesCache: { at: number; items: any[] } | null = null;
+
 async function writeFallbackDevices(supabaseAdmin: any, items: any[]): Promise<void> {
   const { data: settingsRow } = await supabaseAdmin
     .from('auction_settings')
@@ -97,6 +101,7 @@ async function writeFallbackDevices(supabaseAdmin: any, items: any[]): Promise<v
     .from('auction_settings')
     .update({ sponsors: rawSponsors, updated_at: new Date().toISOString() })
     .eq('id', 1);
+  fallbackDevicesCache = { at: Date.now(), items: sorted };
 }
 
 function mapDeviceRow(r: any) {
@@ -223,11 +228,21 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({ ok: true, revoked: false });
     }
 
-    // Fallback storage before SQL migration runs
-    const fb = await readFallbackDevices(supabaseAdmin);
+    // Fallback storage before SQL migration runs. It lives inside the shared auction_settings row (over 1 MB
+    // with team logos), and every write is pushed to every open screen, so heartbeats read it at most once a
+    // minute per server instance and only write when a device is new or has been quiet for 10 minutes.
+    const nowMs = Date.now();
+    if (!fallbackDevicesCache || nowMs - fallbackDevicesCache.at > FALLBACK_DEVICES_CACHE_MS) {
+      fallbackDevicesCache = { at: nowMs, items: await readFallbackDevices(supabaseAdmin) };
+    }
+    const fb = [...fallbackDevicesCache.items];
     const existingFbIdx = fb.findIndex((d: any) => d.deviceSessionId === deviceSessionId);
     if (existingFbIdx >= 0 && fb[existingFbIdx]?.revoked) {
       return res.status(200).json({ ok: true, revoked: true });
+    }
+    const lastSeenMs = existingFbIdx >= 0 ? Date.parse(fb[existingFbIdx]?.lastActiveAt || '') : NaN;
+    if (Number.isFinite(lastSeenMs) && nowMs - lastSeenMs < FALLBACK_DEVICE_TOUCH_MS) {
+      return res.status(200).json({ ok: true, revoked: false });
     }
     const nextRecord = {
       deviceSessionId,

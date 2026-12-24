@@ -134,7 +134,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void checkDeviceHeartbeat();
     const timer = window.setInterval(() => {
       void checkDeviceHeartbeat();
-    }, 12000);
+    }, 60000);
     const onFocus = () => {
       if (document.visibilityState === 'visible') {
         void checkDeviceHeartbeat();
