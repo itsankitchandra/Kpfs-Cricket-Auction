@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Profile } from '../types/auction';
 import { auctionBackend, isSupabaseConfigured } from '../services/backend';
 import { supabase } from '../services/supabaseClient';
@@ -22,10 +22,38 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const PROFILE_CACHE_KEY = 'kpfs_profile_cache';
+
+function readCachedProfile(userId: string): Profile | null {
+  try {
+    const cached = JSON.parse(window.localStorage.getItem(PROFILE_CACHE_KEY) ?? 'null') as Profile | null;
+    return cached?.id === userId ? cached : null;
+  } catch {
+    return null;
+  }
+}
+
+function cacheProfile(profile: Profile | null): void {
+  try {
+    if (profile) {
+      window.localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ ...profile, inviteToken: undefined }));
+    } else {
+      window.localStorage.removeItem(PROFILE_CACHE_KEY);
+    }
+  } catch {
+    // The cache only makes the next visit open sooner.
+  }
+}
+
+function isSameProfile(a: Profile, b: Profile): boolean {
+  return (Object.keys({ ...a, ...b }) as (keyof Profile)[]).every((key) => a[key] === b[key]);
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
   const [deviceRevokedMessage, setDeviceRevokedMessage] = useState<string | null>(null);
+  const signingIn = useRef(false);
 
   const clearDeviceRevokedMessage = useCallback(() => {
     setDeviceRevokedMessage(null);
@@ -37,8 +65,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
     try {
-      const current = await auctionBackend.getSessionProfile();
-      setProfile(current);
+      const current = await auctionBackend.getSessionProfile((userId) => {
+        // Open the portal from the last known profile while Supabase confirms it.
+        const cached = readCachedProfile(userId);
+        if (cached) {
+          setProfile((prev) => prev ?? cached);
+          setLoading(false);
+        }
+      });
+      // Keep the same object when nothing changed so portals don't resubscribe on every tab focus.
+      setProfile((prev) => (prev && current && isSameProfile(prev, current) ? prev : current));
     } catch {
       // Keep UI responsive if transient network error interrupts auth bootstrap
     } finally {
@@ -56,7 +92,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setLoading(false);
         return;
       }
-      if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+      // The local password flow already loads the approved profile. Other tabs still need this event.
+      if ((event === 'SIGNED_IN' && !signingIn.current) || event === 'USER_UPDATED') {
         void refreshProfile();
       }
     });
@@ -65,16 +102,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [refreshProfile]);
 
+  useEffect(() => {
+    if (!loading) cacheProfile(profile);
+  }, [profile, loading]);
+
   // Track active device session and automatically sign out this device if Admin revokes it
   useEffect(() => {
     if (!isSupabaseConfigured || !profile?.id) return undefined;
 
     let cancelled = false;
+    let checking = false;
     const checkDeviceHeartbeat = async () => {
-      if (cancelled) return;
+      if (cancelled || checking) return;
+      checking = true;
       const portal =
         typeof window !== 'undefined' ? window.location.pathname || '/' : '/';
       const res = await auctionBackend.heartbeatDeviceSession(portal);
+      checking = false;
       if (res.revoked && !cancelled) {
         setDeviceRevokedMessage(
           'Access for this device was revoked by Account Security Admin. Sign in again if authorized.'
@@ -109,8 +153,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signIn = useCallback(async (identifier: string, password: string) => {
     setDeviceRevokedMessage(null);
-    const loggedIn = await auctionBackend.signIn(identifier, password);
-    setProfile(loggedIn);
+    signingIn.current = true;
+    try {
+      const loggedIn = await auctionBackend.signIn(identifier, password);
+      setProfile(loggedIn);
+    } finally {
+      signingIn.current = false;
+    }
   }, []);
 
   const signOut = useCallback(async () => {

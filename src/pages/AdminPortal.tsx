@@ -20,14 +20,23 @@ import { createEventProfile, syncDocumentTitle } from '../utils/auctionLogic';
 import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { CenterCasinoRouletteStage } from '../components/CenterCasinoRouletteStage';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { AdminStageTab } from './admin/AdminStageTab';
 
-const AdminDraftMatrixTab = React.lazy(() => import('./admin/AdminDraftMatrixTab').then(m => ({ default: m.AdminDraftMatrixTab })));
-const AdminPlayersTab = React.lazy(() => import('./admin/AdminPlayersTab').then(m => ({ default: m.AdminPlayersTab })));
-const AdminBiddersTab = React.lazy(() => import('./admin/AdminBiddersTab').then(m => ({ default: m.AdminBiddersTab })));
-const AdminRulesResultsTab = React.lazy(() => import('./admin/AdminRulesResultsTab').then(m => ({ default: m.AdminRulesResultsTab })));
-const AdminEventProfileTab = React.lazy(() => import('./admin/AdminEventProfileTab').then(m => ({ default: m.AdminEventProfileTab })));
-const AdminAccountControlPanel = React.lazy(() => import('../components/AdminAccountControlPanel').then(m => ({ default: m.AdminAccountControlPanel })));
+const tabLoaders = {
+  dashboards: () => import('./admin/AdminDraftMatrixTab'),
+  players: () => import('./admin/AdminPlayersTab'),
+  bidders: () => import('./admin/AdminBiddersTab'),
+  settings: () => import('./admin/AdminRulesResultsTab'),
+  event: () => import('./admin/AdminEventProfileTab'),
+  account: () => import('../components/AdminAccountControlPanel'),
+};
+const AdminDraftMatrixTab = React.lazy(() => tabLoaders.dashboards().then(m => ({ default: m.AdminDraftMatrixTab })));
+const AdminPlayersTab = React.lazy(() => tabLoaders.players().then(m => ({ default: m.AdminPlayersTab })));
+const AdminBiddersTab = React.lazy(() => tabLoaders.bidders().then(m => ({ default: m.AdminBiddersTab })));
+const AdminRulesResultsTab = React.lazy(() => tabLoaders.settings().then(m => ({ default: m.AdminRulesResultsTab })));
+const AdminEventProfileTab = React.lazy(() => tabLoaders.event().then(m => ({ default: m.AdminEventProfileTab })));
+const AdminAccountControlPanel = React.lazy(() => tabLoaders.account().then(m => ({ default: m.AdminAccountControlPanel })));
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'stage', label: 'Stage', icon: Gavel },
@@ -69,6 +78,7 @@ export const AdminPortal: React.FC = () => {
   const [accountControlOpen, setAccountControlOpen] = useState(false);
 
   const refreshInFlightRef = useRef(false);
+  const refreshStartedAtRef = useRef(0);
   const queuedRefreshRef = useRef(false);
   const liveInFlightRef = useRef(false);
   const liveRevision = useRef(0);
@@ -118,6 +128,7 @@ export const AdminPortal: React.FC = () => {
       return;
     }
     refreshInFlightRef.current = true;
+    refreshStartedAtRef.current = Date.now();
     const revision = ++liveRevision.current;
     try {
       const data = await auctionBackend.fetchAdminSnapshot();
@@ -196,6 +207,15 @@ export const AdminPortal: React.FC = () => {
   }, [initialized, refreshLiveFeed]);
 
   useEffect(() => {
+    if (!initialized) return undefined;
+    // Fetch the other tabs once the stage is on screen, so the first click on each opens at once.
+    const timer = window.setTimeout(() => {
+      for (const load of Object.values(tabLoaders)) void load().catch(() => {});
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [initialized]);
+
+  useEffect(() => {
     if (!profile || !profile.approved || profile.role !== 'admin') return undefined;
     const syncAll = () => {
       void refreshCore();
@@ -209,9 +229,11 @@ export const AdminPortal: React.FC = () => {
 
     const scheduleRealtimeRefresh = () => {
       if (document.hidden || coreTimer !== undefined) return;
+      const since = Date.now();
       coreTimer = window.setTimeout(() => {
         coreTimer = undefined;
-        if (!document.hidden) void refreshCore();
+        // A reload that began after this change (e.g. right after an admin action) already includes it.
+        if (!document.hidden && refreshStartedAtRef.current < since) void refreshCore();
       }, 300);
     };
 
@@ -226,12 +248,19 @@ export const AdminPortal: React.FC = () => {
             if (!document.hidden) void refreshRegistrations();
           }, 300);
         },
-        onProfileUpdate: (updated) => {
+        onProfileUpdate: (updated, hasLogo) => {
           // Captain heartbeats change last_seen_at, not the displayed profile.
           setSnapshot((prev) => {
             const current = prev?.profiles.find((p) => p.id === updated.id);
             if (!prev || !current) return prev;
-            const next = { ...updated, teamLogoUrl: updated.teamLogoUrl || prev.settings.eventProfile?.teamLogos?.[updated.id] };
+            // Realtime omits the unchanged logo and formats dates differently; keep what is shown.
+            const next: Profile = {
+              ...updated,
+              createdAt: current.createdAt,
+              teamLogoUrl: hasLogo
+                ? updated.teamLogoUrl || prev.settings.eventProfile?.teamLogos?.[updated.id]
+                : current.teamLogoUrl,
+            };
             if ((Object.keys(next) as (keyof Profile)[]).every((key) => current[key] === next[key])) return prev;
             return { ...prev, profiles: prev.profiles.map((p) => p.id === next.id ? next : p) };
           });
@@ -463,37 +492,39 @@ export const AdminPortal: React.FC = () => {
             Auction refresh failed. Showing previous data. Retry
           </button>
         )}
-        <React.Suspense fallback={<div className="p-4 text-slate-400">Loading tab...</div>}>
-          {activeTab === 'stage' && (
-            <AdminStageTab
-              snapshot={snapshot}
-              readiness={readiness}
-              realtimeOnlineIds={realtimeOnlineIds}
-              soundEnabled={soundEnabled}
-              onRefresh={refresh}
-            />
-          )}
-          {activeTab === 'dashboards' && (
-            <AdminDraftMatrixTab
-              snapshot={snapshot}
-              readiness={readiness}
-              realtimeOnlineIds={realtimeOnlineIds}
-              onRefresh={refresh}
-            />
-          )}
-          {activeTab === 'players' && !registrations && !registrationsFailed && <p>Loading registrations...</p>}
-          {activeTab === 'players' && registrationsFailed && (
-            <button type="button" className="text-amber-400" onClick={() => void refreshRegistrations()}>
-              Registration refresh failed. Retry
-            </button>
-          )}
-          {activeTab === 'players' && registrations && (
-            <AdminPlayersTab snapshot={snapshot} onRefresh={refresh} />
-          )}
-          {activeTab === 'bidders' && <AdminBiddersTab snapshot={snapshot} onRefresh={refresh} />}
-          {activeTab === 'settings' && <AdminRulesResultsTab snapshot={snapshot} onRefresh={refresh} />}
-          {activeTab === 'event' && <AdminEventProfileTab snapshot={snapshot} onRefresh={refresh} />}
-        </React.Suspense>
+        <ErrorBoundary resetKey={activeTab}>
+          <React.Suspense fallback={<div className="p-4 text-slate-400">Loading tab...</div>}>
+            {activeTab === 'stage' && (
+              <AdminStageTab
+                snapshot={snapshot}
+                readiness={readiness}
+                realtimeOnlineIds={realtimeOnlineIds}
+                soundEnabled={soundEnabled}
+                onRefresh={refresh}
+              />
+            )}
+            {activeTab === 'dashboards' && (
+              <AdminDraftMatrixTab
+                snapshot={snapshot}
+                readiness={readiness}
+                realtimeOnlineIds={realtimeOnlineIds}
+                onRefresh={refresh}
+              />
+            )}
+            {activeTab === 'players' && !registrations && !registrationsFailed && <p>Loading registrations...</p>}
+            {activeTab === 'players' && registrationsFailed && (
+              <button type="button" className="text-amber-400" onClick={() => void refreshRegistrations()}>
+                Registration refresh failed. Retry
+              </button>
+            )}
+            {activeTab === 'players' && registrations && (
+              <AdminPlayersTab snapshot={snapshot} onRefresh={refresh} />
+            )}
+            {activeTab === 'bidders' && <AdminBiddersTab snapshot={snapshot} onRefresh={refresh} />}
+            {activeTab === 'settings' && <AdminRulesResultsTab snapshot={snapshot} onRefresh={refresh} />}
+            {activeTab === 'event' && <AdminEventProfileTab snapshot={snapshot} onRefresh={refresh} />}
+          </React.Suspense>
+        </ErrorBoundary>
       </main>
 
       {accountControlOpen && (

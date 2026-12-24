@@ -9,7 +9,10 @@ import {
 } from '../types/auction';
 import { useTheme } from '../context/ThemeContext';
 import { soundEngine } from '../utils/sound';
-import { CricketPlaygroundView } from './CricketPlaygroundView';
+
+const CricketPlaygroundView = React.lazy(() =>
+  import('./CricketPlaygroundView').then(m => ({ default: m.CricketPlaygroundView }))
+);
 
 export interface WelcomeStageCounts {
   total: number;
@@ -996,14 +999,16 @@ export const WelcomeStageView: React.FC<WelcomeStageViewProps> = ({
             introPhase === 'cricket_intro' ? 'is-staging' : 'is-live'
           }`}
         >
-          <CricketPlaygroundView
-            players={players}
-            soundEnabled={soundEnabled}
-            speed={speed}
-            isPreview={isPreview}
-            isActive={introPhase !== 'cricket_intro'}
-            onEnterStage={onEnterStage}
-          />
+          <React.Suspense fallback={null}>
+            <CricketPlaygroundView
+              players={players}
+              soundEnabled={soundEnabled}
+              speed={speed}
+              isPreview={isPreview}
+              isActive={introPhase !== 'cricket_intro'}
+              onEnterStage={onEnterStage}
+            />
+          </React.Suspense>
         </div>
 
         {introPhase !== 'live_playground' && (

@@ -153,7 +153,7 @@ export default async function handler(req: any, res: any) {
 
   const { data: callerProfile } = await supabaseAdmin
     .from('profiles')
-    .select('*')
+    .select('id, email, display_name, team_name, role')
     .eq('id', userData.user.id)
     .single();
 

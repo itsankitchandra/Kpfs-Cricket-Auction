@@ -38,12 +38,7 @@ import { ModalPortal } from '../../components/ModalPortal';
 import { formatCurrency } from '../../utils/formatters';
 import { calculateBidderMaxBid } from '../../utils/auctionLogic';
 import { pickDistinctCaptainColor } from '../../utils/batching';
-import {
-  ParsedCaptainGroup,
-  ParsedInvitedPlayer,
-  downloadSampleRosterWorkbook,
-  parseRosterExcelFile,
-} from '../../utils/captainImport';
+import type { ParsedCaptainGroup, ParsedInvitedPlayer } from '../../utils/captainImport';
 import { useAdminPhotos } from './useAdminPhotos';
 
 interface AdminBiddersTabProps {
@@ -142,6 +137,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
 
   const handleCaptainExcelSelect = async (file: File) => {
     try {
+      const { parseRosterExcelFile } = await import('../../utils/captainImport');
       const ruleBudget = settings.categoryRules?.teamBudget ?? 300000;
       const { captains, players: sheetPlayers } = await parseRosterExcelFile(file, ruleBudget);
       if (captains.length === 0 && sheetPlayers.length === 0) {
@@ -429,7 +425,9 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
 
           <button
             type="button"
-            onClick={() => downloadSampleRosterWorkbook()}
+            onClick={() => void import('../../utils/captainImport')
+              .then(({ downloadSampleRosterWorkbook }) => downloadSampleRosterWorkbook())
+              .catch(() => showToast('Could not download the sample workbook. Please retry.', 'error'))}
             className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10"
           >
             <Download className="h-3.5 w-3.5 text-[#0DC0E8]" />

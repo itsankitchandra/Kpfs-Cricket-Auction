@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { generateId } from '../utils/formatters';
@@ -35,8 +35,9 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [dismiss]
   );
 
+  const value = useMemo(() => ({ showToast }), [showToast]);
   return (
-    <ToastContext.Provider value={{ showToast }}>
+    <ToastContext.Provider value={value}>
       {children}
       <div className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col items-center gap-1.5 max-w-md w-full pointer-events-none px-4">
         <AnimatePresence>

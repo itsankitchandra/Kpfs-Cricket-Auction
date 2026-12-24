@@ -12,6 +12,7 @@ import {
   InvitedPlayerResult,
   InvitePreview,
   LobbyReadiness,
+  MyBidStatus,
   Player,
   PlayerCategory,
   PlayerRegistration,
@@ -45,6 +46,7 @@ import {
   AdminRealtimeHandlers,
   AuctionBackendAdapter,
   CreateBidderInput,
+  LiveRealtimeHandlers,
   ProvisionCaptainsInput,
   PublicPlayerRegistrationInput,
   RoulettePreviewSyncPayload,
@@ -298,6 +300,16 @@ function mapRegistration(row: Record<string, unknown>): PlayerRegistration {
   };
 }
 
+function mapMyStatus(raw: unknown): MyBidStatus {
+  const statusObj = (raw ?? {}) as Record<string, unknown>;
+  return {
+    isHighestBidder: Boolean(statusObj.is_highest_bidder),
+    didIWin: Boolean(statusObj.did_i_win),
+    remainingPurse: Number(statusObj.remaining_purse ?? 0),
+    serverNow: String(statusObj.server_now ?? new Date().toISOString()),
+  };
+}
+
 const PLAYER_LIGHT_COLS =
   'id, name, employee_id, role, category, tier, country, base_price, matches, runs, wickets, strike_rate, economy, status, sold_to_user_id, sold_price, sold_at, created_at';
 const REG_LIGHT_COLS =
@@ -319,6 +331,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
   private playerPhotoInFlight = new Map<string, Promise<void>>();
   private regPhotoCache = new Map<string, string | null>();
   private regPhotoInFlight = new Map<string, Promise<void>>();
+  private playerPhotoListeners = new Set<() => void>();
 
   private syncPlayerRealtimeCache(payload: { new?: unknown; old?: unknown }) {
     const newRow = (payload.new && typeof payload.new === 'object' ? payload.new : null) as
@@ -398,6 +411,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
             this.playerPhotoCache.set(pid, null);
           }
         }
+        for (const listener of this.playerPhotoListeners) listener();
       }
     } catch {
       // Non-critical background hydration; next snapshot poll retries
@@ -435,6 +449,24 @@ class SupabaseBackend implements AuctionBackendAdapter {
       void this.fetchPhotoBatches('players', missingIds);
     }
     return hydrated;
+  }
+
+  onPlayerPhotosLoaded(listener: () => void): () => void {
+    this.playerPhotoListeners.add(listener);
+    return () => {
+      this.playerPhotoListeners.delete(listener);
+    };
+  }
+
+  withPlayerPhotos(players: Player[]): Player[] {
+    let changed = false;
+    const next = players.map((player) => {
+      const url = this.playerPhotoCache.get(player.id);
+      if (!url || url === player.photoUrl) return player;
+      changed = true;
+      return { ...player, photoUrl: url };
+    });
+    return changed ? next : players;
   }
 
   async fetchAdminPhotos(kind: 'players' | 'registrations', ids: string[]): Promise<Map<string, string>> {
@@ -548,45 +580,35 @@ class SupabaseBackend implements AuctionBackendAdapter {
     return supabase;
   }
 
-  async getSessionProfile(): Promise<Profile | null> {
+  async getSessionProfile(onSessionUser?: (userId: string) => void): Promise<Profile | null> {
     const client = this.requireClient();
     const { data: sessionData } = await client.auth.getSession();
     const user = sessionData.session?.user;
     if (!user) return null;
+    onSessionUser?.(user.id);
 
     const { data, error } = await client
       .from('profiles')
       .select('*')
       .eq('id', user.id)
-      .single();
+      .maybeSingle();
 
-    if (error || !data) return null;
-    const mapped = mapProfile(data);
-    if (!mapped.teamLogoUrl && mapped.role === 'user') {
-      const { data: settingsRow } = await client
-        .from('auction_settings')
-        .select('*')
-        .eq('id', 1)
-        .maybeSingle();
-      const fallback = mapSettings((settingsRow as Record<string, unknown> | null) ?? null)
-        .eventProfile?.teamLogos?.[mapped.id];
-      if (fallback) mapped.teamLogoUrl = fallback;
-    }
-    return mapped;
+    // A failed request must not sign the user out; only a missing profile row does.
+    if (error) throw new Error(error.message);
+    // The captain header already falls back to the team logo in its auction snapshot.
+    return data ? mapProfile(data) : null;
   }
 
   async signIn(identifier: string, password: string): Promise<Profile> {
     const client = this.requireClient();
     const cleanedId = identifier.trim().replace(/^@+/, '');
-    const { data: resolvedEmail, error: resolveErr } = await client.rpc('resolve_login_email', {
-      p_identifier: cleanedId,
-    });
-    const loginEmail =
-      !resolveErr && resolvedEmail
-        ? String(resolvedEmail)
-        : cleanedId.includes('@')
-          ? cleanedId.toLowerCase()
-          : '';
+    let loginEmail = cleanedId.toLowerCase();
+    if (!cleanedId.includes('@')) {
+      const { data: resolvedEmail, error } = await client.rpc('resolve_login_email', {
+        p_identifier: cleanedId,
+      });
+      loginEmail = !error && resolvedEmail ? String(resolvedEmail) : '';
+    }
 
     if (!loginEmail) {
       throw new Error('No invited Captain or Admin account matches that Username or Email.');
@@ -834,7 +856,7 @@ class SupabaseBackend implements AuctionBackendAdapter {
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, (payload) => {
         if (handlers?.onProfileUpdate && payload.eventType === 'UPDATE') {
-          handlers.onProfileUpdate(mapProfile(payload.new));
+          handlers.onProfileUpdate(mapProfile(payload.new), 'team_logo_url' in payload.new);
         } else {
           onUpdate();
         }
@@ -1875,6 +1897,15 @@ class SupabaseBackend implements AuctionBackendAdapter {
     return mapSettings((data as Record<string, unknown> | null) ?? null).eventProfile ?? DEFAULT_EVENT_PROFILE;
   }
 
+  subscribeEventProfile(onUpdate: () => void, onConnection: (connected: boolean) => void): () => void {
+    const client = this.requireClient();
+    const channel = client
+      .channel('kpfs_event_profile')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, onUpdate)
+      .subscribe((status) => onConnection(status === 'SUBSCRIBED'));
+    return () => { void client.removeChannel(channel); };
+  }
+
   async advanceWelcomeAutoTheme(reason: 'enter' | 'interval'): Promise<WelcomeAutoCycleResult> {
     const res = await fetch('/api/welcome-cycle', {
       method: 'POST',
@@ -1941,27 +1972,38 @@ class SupabaseBackend implements AuctionBackendAdapter {
     };
   }
 
-  subscribePublicBroadcast(
-    onUpdate: () => void,
-    onStageChange?: (stage: AuctionPublicState) => void
-  ): () => void {
+  async fetchPublicStage(): Promise<AuctionPublicState> {
+    const { data, error } = await this.requireClient()
+      .from('auction_public_state')
+      .select('*')
+      .eq('id', 1)
+      .single();
+    if (error) throw new Error(error.message);
+    return mapPublicStage(data as Record<string, unknown> | null);
+  }
+
+  subscribePublicBroadcast(handlers: LiveRealtimeHandlers): () => void {
     const client = this.requireClient();
     const uid = Math.random().toString(36).slice(2, 8);
     const channel = client
       .channel(`kpfs_public_broadcast_${uid}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_public_state' }, (payload) => {
-        if (onStageChange && payload.new && typeof payload.new === 'object') {
-          onStageChange(mapPublicStage(payload.new as Record<string, unknown>));
-        }
-        onUpdate();
+        if (payload.eventType === 'DELETE') handlers.onUpdate();
+        else handlers.onStageChange(mapPublicStage(payload.new as Record<string, unknown>));
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, handlers.onUpdate)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, (payload) => {
         this.syncPlayerRealtimeCache(payload);
-        onUpdate();
+        handlers.onUpdate();
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, onUpdate)
-      .subscribe();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, (payload) => {
+        if (handlers.onProfileChange && payload.eventType === 'UPDATE') {
+          handlers.onProfileChange(mapProfile(payload.new));
+        } else {
+          handlers.onUpdate();
+        }
+      })
+      .subscribe((status) => handlers.onConnectionChange?.(status === 'SUBSCRIBED'));
 
     return () => {
       void client.removeChannel(channel);
@@ -2156,6 +2198,8 @@ class SupabaseBackend implements AuctionBackendAdapter {
 
     if (settingsRes.error) throw new Error(settingsRes.error.message);
     if (publicRes.error) throw new Error(publicRes.error.message);
+    // A failed status request must not be shown as a zero purse.
+    if (myStatusRes.error) throw new Error(myStatusRes.error.message);
 
     const stage = mapPublicStage(publicRes.data as Record<string, unknown> | null);
     let activePlayer: Player | null = null;
@@ -2185,18 +2229,26 @@ class SupabaseBackend implements AuctionBackendAdapter {
       return mapped;
     });
 
-    const statusObj = (myStatusRes.data ?? {}) as Record<string, unknown>;
     return {
       settings: mapSettings(settingsRes.data as Record<string, unknown> | null),
       stage,
       activePlayer,
-      myStatus: {
-        isHighestBidder: Boolean(statusObj.is_highest_bidder),
-        didIWin: Boolean(statusObj.did_i_win),
-        remainingPurse: Number(statusObj.remaining_purse ?? 0),
-        serverNow: String(statusObj.server_now ?? new Date().toISOString()),
-      },
+      myStatus: mapMyStatus(myStatusRes.data),
       myWonPlayers,
+    };
+  }
+
+  async fetchUserLive(): Promise<Pick<UserSnapshot, 'stage' | 'myStatus'>> {
+    const client = this.requireClient();
+    const [publicRes, myStatusRes] = await Promise.all([
+      client.from('auction_public_state').select('*').eq('id', 1).single(),
+      client.rpc('get_my_bid_status'),
+    ]);
+    if (publicRes.error) throw new Error(publicRes.error.message);
+    if (myStatusRes.error) throw new Error(myStatusRes.error.message);
+    return {
+      stage: mapPublicStage(publicRes.data as Record<string, unknown> | null),
+      myStatus: mapMyStatus(myStatusRes.data),
     };
   }
 
@@ -2206,27 +2258,24 @@ class SupabaseBackend implements AuctionBackendAdapter {
     return this.hydratePlayerRows(data as Record<string, unknown>[]);
   }
 
-  subscribeUser(
-    userId: string,
-    onUpdate: () => void,
-    onStageChange?: (stage: AuctionPublicState) => void
-  ): () => void {
+  subscribeUser(userId: string, handlers: LiveRealtimeHandlers): () => void {
     const client = this.requireClient();
     const channel = client
       .channel(`kpfs_user_anon_${userId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_public_state' }, (payload) => {
-        if (onStageChange && payload.new && typeof payload.new === 'object') {
-          onStageChange(mapPublicStage(payload.new as Record<string, unknown>));
-        }
-        onUpdate();
+        if (payload.eventType === 'DELETE') handlers.onUpdate();
+        else handlers.onStageChange(mapPublicStage(payload.new as Record<string, unknown>));
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, onUpdate)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'auction_settings' }, handlers.onUpdate)
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${userId}` },
-        onUpdate
+        (payload) => {
+          if (handlers.onProfileChange) handlers.onProfileChange(mapProfile(payload.new));
+          else handlers.onUpdate();
+        }
       )
-      .subscribe();
+      .subscribe((status) => handlers.onConnectionChange?.(status === 'SUBSCRIBED'));
 
     return () => {
       void client.removeChannel(channel);

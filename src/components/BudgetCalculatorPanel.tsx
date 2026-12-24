@@ -264,9 +264,13 @@ export const BudgetCalculatorPanel: React.FC<BudgetCalculatorPanelProps> = ({
     showToast('Exported live team CSV ledger.', 'success');
   };
 
-  const handleExportExcel = () => {
-    exportBudgetToExcel(liveTeams, livePurchases, config, 'kpfs-live-purse-calculator.xlsx');
-    showToast('Exported Excel workbook with live SUM formulas.', 'success');
+  const handleExportExcel = async () => {
+    try {
+      await exportBudgetToExcel(liveTeams, livePurchases, config, 'kpfs-live-purse-calculator.xlsx');
+      showToast('Exported Excel workbook with live SUM formulas.', 'success');
+    } catch {
+      showToast('Could not export the workbook. Please retry.', 'error');
+    }
   };
 
   const handleImportCsvChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -284,7 +288,11 @@ export const BudgetCalculatorPanel: React.FC<BudgetCalculatorPanelProps> = ({
       teams: liveTeams,
       existingPurchases: livePurchases,
       config,
-    });
+    }).catch(() => null);
+    if (!result) {
+      showToast('Could not load the CSV file. Please retry.', 'error');
+      return;
+    }
 
     const newRows = result.nextPurchases.slice(livePurchases.length);
     const errors = [...result.errors];

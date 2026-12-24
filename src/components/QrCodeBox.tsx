@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
 import { Download } from 'lucide-react';
 
 interface QrCodeBoxProps {
@@ -19,11 +18,12 @@ export const QrCodeBox: React.FC<QrCodeBoxProps> = ({
 
   useEffect(() => {
     let active = true;
-    void QRCode.toDataURL(value, {
-      width: size * 2,
-      margin: 2,
-      color: { dark: '#0B0F19', light: '#FFFFFF' },
-    })
+    void import('qrcode')
+      .then(({ default: QRCode }) => QRCode.toDataURL(value, {
+        width: size * 2,
+        margin: 2,
+        color: { dark: '#0B0F19', light: '#FFFFFF' },
+      }))
       .then((url) => {
         if (active) setDataUrl(url);
       })

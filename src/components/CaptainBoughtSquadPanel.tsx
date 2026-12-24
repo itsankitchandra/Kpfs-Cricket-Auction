@@ -58,9 +58,13 @@ export const CaptainBoughtSquadPanel: React.FC<CaptainBoughtSquadProps> = ({
     showToast(`Exported ${file}`, 'success');
   };
 
-  const handleExportExcel = () => {
-    const file = exportCaptainSquadExcel(exportInput);
-    showToast(`Exported Excel workbook (${file})`, 'success');
+  const handleExportExcel = async () => {
+    try {
+      const file = await exportCaptainSquadExcel(exportInput);
+      showToast(`Exported Excel workbook (${file})`, 'success');
+    } catch {
+      showToast('Could not export the squad. Please retry.', 'error');
+    }
   };
 
   const handlePrintPdf = () => {

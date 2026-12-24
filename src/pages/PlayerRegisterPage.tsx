@@ -88,7 +88,7 @@ export const PlayerRegisterPage: React.FC = () => {
     if (!showWelcome) return undefined;
     const timer = window.setTimeout(() => {
       setShowWelcome(false);
-    }, 2800);
+    }, 1500);
     return () => window.clearTimeout(timer);
   }, [showWelcome]);
 
@@ -131,24 +131,6 @@ export const PlayerRegisterPage: React.FC = () => {
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       showToast('Please enter a valid email address.', 'warning');
       return;
-    }
-    const cleanEmp = employeeId.trim().replace(/\s+/g, ' ').toUpperCase();
-    if (cleanEmp) {
-      const liveCheck = await auctionBackend.checkRegistrationEmployeeId(cleanEmp);
-      setEmpDupCheck(liveCheck);
-      if (liveCheck.exists) {
-        const whereText =
-          liveCheck.where === 'pool'
-            ? 'already in the Players Pool'
-            : liveCheck.where === 'approved'
-              ? 'already approved'
-              : 'already pending approval';
-        showToast(
-          `KPFS Employee ID ${cleanEmp} is ${whereText}${liveCheck.matchedName ? ` (${liveCheck.matchedName})` : ''}.`,
-          'warning'
-        );
-        return;
-      }
     }
     if (!photoUrl.trim()) {
       setPhotoError(true);
@@ -209,7 +191,7 @@ export const PlayerRegisterPage: React.FC = () => {
             initial={{ opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: -14 }}
-            transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             className="mx-auto w-full max-w-4xl relative"
           >
             <div className="absolute right-4 top-4 z-20">
@@ -270,7 +252,7 @@ export const PlayerRegisterPage: React.FC = () => {
                   <motion.div
                     initial={{ width: '0%' }}
                     animate={{ width: '100%' }}
-                    transition={{ duration: 2.75, ease: 'easeInOut' }}
+                    transition={{ duration: 1.45, ease: 'easeInOut' }}
                     className="h-full kpfs-gradient rounded-full"
                   />
                 </div>
@@ -290,7 +272,7 @@ export const PlayerRegisterPage: React.FC = () => {
             key="player-reg-form-main"
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             className="mx-auto w-full max-w-3xl space-y-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">

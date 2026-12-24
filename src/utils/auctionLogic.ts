@@ -44,11 +44,18 @@ export {
 };
 
 const EVENT_PROFILE_CACHE_KEY = 'kpfs_event_profile_cache';
+let cachedIdentity: Partial<EventProfile> | undefined;
 
 export function cacheEventProfile(profile: EventProfile): void {
   if (typeof window === 'undefined') return;
   try {
     // Store display identity only; never store or decide Welcome rotation state locally
+    if (
+      cachedIdentity?.eventName === profile.eventName &&
+      cachedIdentity.subtitle === profile.subtitle &&
+      cachedIdentity.managedBy === profile.managedBy &&
+      cachedIdentity.logoUrl === profile.logoUrl
+    ) return;
     const identityOnly = {
       eventName: profile.eventName,
       subtitle: profile.subtitle,
@@ -56,6 +63,7 @@ export function cacheEventProfile(profile: EventProfile): void {
       logoUrl: profile.logoUrl,
     };
     window.localStorage.setItem(EVENT_PROFILE_CACHE_KEY, JSON.stringify(identityOnly));
+    cachedIdentity = identityOnly;
   } catch {
     // Ignore storage quota errors
   }

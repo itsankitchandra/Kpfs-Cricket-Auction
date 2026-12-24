@@ -4,13 +4,19 @@ import { ToastProvider } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { CaptainProfileSetupScreen } from './components/CaptainProfileSetupScreen';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginPage } from './pages/LoginPage';
-import { AdminPortal } from './pages/AdminPortal';
+import { PlayerRegisterPage } from './pages/PlayerRegisterPage';
 
-const BidderPortal = React.lazy(() => import('./pages/BidderPortal').then(m => ({ default: m.BidderPortal })));
-const RouletteOperatorPortal = React.lazy(() => import('./pages/RouletteOperatorPortal').then(m => ({ default: m.RouletteOperatorPortal })));
+const portalLoaders = {
+  admin: () => import('./pages/AdminPortal').then(m => ({ default: m.AdminPortal })),
+  captain: () => import('./pages/BidderPortal').then(m => ({ default: m.BidderPortal })),
+  roulette: () => import('./pages/RouletteOperatorPortal').then(m => ({ default: m.RouletteOperatorPortal })),
+};
+const AdminPortal = React.lazy(portalLoaders.admin);
+const BidderPortal = React.lazy(portalLoaders.captain);
+const RouletteOperatorPortal = React.lazy(portalLoaders.roulette);
 const ProjectorPage = React.lazy(() => import('./pages/ProjectorPage').then(m => ({ default: m.ProjectorPage })));
-const PlayerRegisterPage = React.lazy(() => import('./pages/PlayerRegisterPage').then(m => ({ default: m.PlayerRegisterPage })));
 
 const ROLE_ALLOWED_ROUTES: Record<'admin' | 'roulette' | 'user', Set<string>> = {
   admin: new Set(['admin', 'projector', 'player-registration']),
@@ -101,6 +107,24 @@ const AppRouter: React.FC = () => {
   }, []);
 
   const requestedRoute = getRequestedRoute();
+
+  const signedIn = Boolean(profile);
+  useEffect(() => {
+    // Download portal code while Supabase checks the session or the user is still typing a password.
+    const portal =
+      requestedRoute === 'admin' || requestedRoute === 'captain' || requestedRoute === 'roulette'
+        ? requestedRoute
+        : null;
+    if (portal) {
+      void portalLoaders[portal]().catch(() => {});
+      return undefined;
+    }
+    if (requestedRoute !== null || signedIn) return undefined;
+    const timer = window.setTimeout(() => {
+      for (const load of Object.values(portalLoaders)) void load().catch(() => {});
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [requestedRoute, signedIn]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -223,9 +247,11 @@ export function App() {
     <ThemeProvider>
       <ToastProvider>
         <AuthProvider>
-          <React.Suspense fallback={<div className="min-h-screen stadium-bg grid place-items-center text-slate-400">Loading portal...</div>}>
-            <AppRouter />
-          </React.Suspense>
+          <ErrorBoundary fullScreen>
+            <React.Suspense fallback={<div className="min-h-screen stadium-bg grid place-items-center text-slate-400">Loading portal...</div>}>
+              <AppRouter />
+            </React.Suspense>
+          </ErrorBoundary>
         </AuthProvider>
       </ToastProvider>
     </ThemeProvider>

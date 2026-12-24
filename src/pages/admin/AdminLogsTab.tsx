@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import * as XLSX from 'xlsx';
 import {
   CheckCircle2,
   Clock,
@@ -58,18 +57,20 @@ const CATEGORY_META: Record<
   },
 };
 
+const logDateFormat = new Intl.DateTimeFormat('en-IN', {
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: true,
+});
+
 function formatLogTimestamp(iso: string): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return iso;
-  return new Date(ms).toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: true,
-  });
+  return logDateFormat.format(ms);
 }
 
 function getActionTone(actionType: string): 'delete' | 'rewind' | 'approve' | 'default' {
@@ -183,7 +184,7 @@ export const AdminLogsTab: React.FC<AdminLogsTabProps> = ({ snapshot, onRefresh 
     }
   };
 
-  const handleExportLogs = () => {
+  const handleExportLogs = async () => {
     if (filtered.length === 0) {
       showToast('No log entries match the current filter.', 'info');
       return;
@@ -197,12 +198,17 @@ export const AdminLogsTab: React.FC<AdminLogsTabProps> = ({ snapshot, onRefresh 
       Actor: l.actorName || 'Admin Host',
       Source: l.source === 'history' ? 'Previous DB History' : 'Recorded Audit',
     }));
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Activity Logs');
-    const dateStamp = new Date().toISOString().slice(0, 10);
-    XLSX.writeFile(wb, `kpfs-activity-logs-${dateStamp}.xlsx`);
-    showToast(`Exported ${filtered.length} log entries to Excel!`, 'success');
+    try {
+      const XLSX = await import('xlsx');
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Activity Logs');
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(wb, `kpfs-activity-logs-${dateStamp}.xlsx`);
+      showToast(`Exported ${filtered.length} log entries to Excel!`, 'success');
+    } catch {
+      showToast('Could not export activity logs. Please retry.', 'error');
+    }
   };
 
   return (

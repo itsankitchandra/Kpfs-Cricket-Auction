@@ -44,7 +44,6 @@ import {
   normalizeEmployeeId,
 } from '../../utils/duplicatePlayers';
 import { createEventProfile } from '../../utils/auctionLogic';
-import { exportPlayersPoolExcel } from '../../utils/playersExport';
 import { useAdminPhotos } from './useAdminPhotos';
 
 interface AdminPlayersTabProps {
@@ -608,12 +607,13 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
   const selectedSet = useMemo(() => new Set(validSelectedIds), [validSelectedIds]);
 
   const handleExportExcel = useCallback(
-    (targetPlayers: Player[], scopeLabel: string, fileSuffix?: string) => {
+    async (targetPlayers: Player[], scopeLabel: string, fileSuffix?: string) => {
       if (targetPlayers.length === 0) {
         showToast('No players available to export.', 'warning');
         return;
       }
       try {
+        const { exportPlayersPoolExcel } = await import('../../utils/playersExport');
         const fileName = exportPlayersPoolExcel({
           players: targetPlayers,
           profiles,

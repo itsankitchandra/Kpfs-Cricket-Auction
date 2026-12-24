@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { auctionBackend } from '../services/backend';
 import {
+  AuctionPublicState,
   AuctionThemeId,
   DEFAULT_ROULETTE_THEME,
   PlayerRole,
@@ -35,6 +36,7 @@ import { QrCodeBox } from '../components/QrCodeBox';
 import { CenterCasinoRouletteStage } from '../components/CenterCasinoRouletteStage';
 import { WelcomeStageView } from '../components/WelcomeStageView';
 import { ROLE_META, formatCurrency } from '../utils/formatters';
+import { compareStage, isTeamUnchanged, nextPollAction } from '../utils/liveSync';
 import {
   calculatePurseReservation,
   clampWelcomeIntervalMinutes,
@@ -86,15 +88,28 @@ export const ProjectorPage: React.FC = () => {
   const prevTabRef = useRef<LiveTab>('welcome');
   const serverOffsetMsRef = useRef(0);
 
+  const stagePollInFlightRef = useRef(false);
+  const refreshStartedAtRef = useRef(0);
+  const liveRevisionRef = useRef(0);
+  const stageRef = useRef<AuctionPublicState | null>(null);
+  const teamsRef = useRef<PublicTeamSummary[]>([]);
+  teamsRef.current = snapshot?.teams ?? [];
+
   const refresh = useCallback(async () => {
     if (refreshInFlightRef.current) {
       queuedRefreshRef.current = true;
       return;
     }
     refreshInFlightRef.current = true;
+    refreshStartedAtRef.current = Date.now();
+    const revision = ++liveRevisionRef.current;
     try {
       const data = await auctionBackend.fetchPublicBroadcastSnapshot();
-      setSnapshot(data);
+      // Keep a stage that arrived over Realtime while this was loading; it is newer.
+      const newer = revision !== liveRevisionRef.current;
+      if (!newer) stageRef.current = data.stage;
+      bootedRef.current = true;
+      setSnapshot((prev) => (newer && prev ? { ...data, stage: prev.stage } : data));
     } catch {
       // ignore
     } finally {
@@ -106,10 +121,71 @@ export const ProjectorPage: React.FC = () => {
     }
   }, []);
 
+  // A bid only changes the stage row, which arrives here directly.
+  // A new player, verdict or spin also moves players, purses and photos.
+  const applyStage = useCallback(
+    (stage: AuctionPublicState) => {
+      const change = stageRef.current ? compareStage(stageRef.current, stage) : 'stage';
+      if (change === 'none') return;
+      if (stageRef.current) {
+        liveRevisionRef.current++;
+        stageRef.current = stage;
+        setSnapshot((prev) => (prev ? { ...prev, stage } : prev));
+      }
+      if (change === 'stage') void refresh();
+    },
+    [refresh]
+  );
+
+  const pollStage = useCallback(async () => {
+    if (refreshInFlightRef.current || stagePollInFlightRef.current) return;
+    stagePollInFlightRef.current = true;
+    const revision = liveRevisionRef.current;
+    try {
+      const stage = await auctionBackend.fetchPublicStage();
+      // Skip a result that Realtime or a full reload has already overtaken.
+      if (revision === liveRevisionRef.current) applyStage(stage);
+    } catch {
+      // The next poll retries.
+    } finally {
+      stagePollInFlightRef.current = false;
+    }
+  }, [applyStage]);
+
+  useEffect(
+    () =>
+      // Photos load in the background after a snapshot; show each batch as it arrives.
+      auctionBackend.onPlayerPhotosLoaded(() => {
+        setSnapshot((prev) => {
+          if (!prev) return prev;
+          const players = auctionBackend.withPlayerPhotos(prev.players);
+          return players === prev.players ? prev : { ...prev, players };
+        });
+      }),
+    []
+  );
+
   useEffect(() => {
     let cancelled = false;
     let timer: number | undefined;
+    let refreshTimer: number | undefined;
     let unsub = () => {};
+    let connected = false;
+    let dropped = false;
+
+    // Coalesce bursts such as a bulk player import into one reload.
+    const scheduleRefresh = () => {
+      if (refreshTimer !== undefined) return;
+      const since = Date.now();
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = undefined;
+        // A reload that began after this change already includes it.
+        if (refreshStartedAtRef.current < since) void refresh();
+      }, 400);
+    };
+    const onVisible = () => {
+      if (!document.hidden) void refresh();
+    };
 
     const boot = async () => {
       try {
@@ -133,23 +209,37 @@ export const ProjectorPage: React.FC = () => {
         }
         if (!cancelled) {
           bootedRef.current = true;
+          stageRef.current = data.stage;
           setSnapshot(data);
         }
       } catch {
         // Retry via poll loop
       }
       if (!cancelled) {
-        unsub = auctionBackend.subscribePublicBroadcast(
-          () => {
-            void refresh();
+        unsub = auctionBackend.subscribePublicBroadcast({
+          onUpdate: scheduleRefresh,
+          onStageChange: applyStage,
+          // Captain presence heartbeats update profiles every few seconds without changing a team.
+          onProfileChange: (profile) => {
+            if (!isTeamUnchanged(teamsRef.current, profile)) scheduleRefresh();
           },
-          (nextStage) => {
-            setSnapshot((prev) => (prev ? { ...prev, stage: nextStage } : prev));
-          }
-        );
+          onConnectionChange: (online) => {
+            // After a dropped connection, reload once to pick up anything missed.
+            if (online && dropped) void refresh();
+            dropped = !online;
+            connected = online;
+          },
+        });
+        let seconds = 0;
         timer = window.setInterval(() => {
-          void refresh();
+          seconds++;
+          if (document.hidden) return;
+          // Realtime delivers changes at once. This covers a dropped connection or a missed event.
+          const action = stageRef.current ? nextPollAction(seconds, connected) : 'full';
+          if (action === 'full') void refresh();
+          else if (action === 'live') void pollStage();
         }, 1000);
+        document.addEventListener('visibilitychange', onVisible);
       }
     };
 
@@ -158,8 +248,10 @@ export const ProjectorPage: React.FC = () => {
       cancelled = true;
       unsub();
       if (timer) window.clearInterval(timer);
+      window.clearTimeout(refreshTimer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [refresh]);
+  }, [refresh, applyStage, pollStage]);
 
   // Rotate to next sequential Welcome theme on server whenever user returns from another tab to WELCOME
   useEffect(() => {

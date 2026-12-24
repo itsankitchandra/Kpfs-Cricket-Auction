@@ -23,7 +23,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { auctionBackend } from '../services/backend';
-import { LobbyReadiness, Player, UserSnapshot } from '../types/auction';
+import { AuctionPublicState, LobbyReadiness, MyBidStatus, Player, UserSnapshot } from '../types/auction';
 import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { PlayerAvatar } from '../components/PlayerAvatar';
@@ -43,7 +43,12 @@ import {
   getIncrementForBid,
   syncDocumentTitle,
 } from '../utils/auctionLogic';
+import { compareStage, nextPollAction } from '../utils/liveSync';
 import { soundEngine } from '../utils/sound';
+
+// serverNow differs on every response, so it is not part of the comparison.
+const isSameBidStatus = (a: MyBidStatus, b: MyBidStatus) =>
+  a.isHighestBidder === b.isHighestBidder && a.didIWin === b.didIWin && a.remainingPurse === b.remainingPurse;
 
 export const BidderPortal: React.FC = () => {
   const { profile, signOut } = useAuth();
@@ -68,8 +73,14 @@ export const BidderPortal: React.FC = () => {
   const limitPopupShownKeyRef = useRef<string>('');
   const lastAutoOpenedSpinIdRef = useRef<string | null>(null);
   const inFlightRef = useRef<boolean>(false);
-  const queuedRefreshRef = useRef<boolean>(false);
+  const queuedSyncRef = useRef<'live' | 'full' | null>(null);
+  const liveRevisionRef = useRef(0);
+  const stageRef = useRef<AuctionPublicState | null>(null);
+  const serverClockOffsetRef = useRef(0);
   const wheelPoolSigRef = useRef<string>('');
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+  const profileId = profile?.id;
 
   const updateWheelPlayersIfChanged = useCallback((nextPool: Player[]) => {
     const nextSig = nextPool.map((p) => `${p.id}:${p.status}:${p.name}:${p.role}`).join('|');
@@ -79,33 +90,6 @@ export const BidderPortal: React.FC = () => {
     }
   }, []);
 
-  const refresh = useCallback(async () => {
-    if (!profile) return;
-    if (inFlightRef.current) {
-      queuedRefreshRef.current = true;
-      return;
-    }
-    inFlightRef.current = true;
-    try {
-      const [data, ready, wheelPool] = await Promise.all([
-        auctionBackend.fetchUserSnapshot(profile.id),
-        auctionBackend.fetchLobbyReadiness().catch(() => null),
-        needWheelPoolRef.current
-          ? auctionBackend.fetchWheelPoolPlayers().catch(() => null)
-          : Promise.resolve(null),
-      ]);
-      setSnapshot(data);
-      if (ready) setReadiness(ready);
-      if (wheelPool) updateWheelPlayersIfChanged(wheelPool);
-    } finally {
-      inFlightRef.current = false;
-      if (queuedRefreshRef.current) {
-        queuedRefreshRef.current = false;
-        void refresh();
-      }
-    }
-  }, [profile, updateWheelPlayersIfChanged]);
-
   const needWheelPoolRef = useRef<boolean>(true);
   needWheelPoolRef.current =
     !snapshot?.activePlayer ||
@@ -113,45 +97,102 @@ export const BidderPortal: React.FC = () => {
     snapshot?.stage.status === 'sold' ||
     snapshot?.stage.status === 'unsold';
 
+  // 'live' reloads the stage and this captain's bid status: two small requests.
+  // 'full' also reloads settings, the squad with its photos, readiness and the wheel pool.
+  const sync = useCallback(
+    async (requested: 'live' | 'full'): Promise<void> => {
+      if (!profileId) return;
+      if (inFlightRef.current) {
+        if (requested === 'full' || !queuedSyncRef.current) queuedSyncRef.current = requested;
+        return;
+      }
+      inFlightRef.current = true;
+      const kind = stageRef.current ? requested : 'full';
+      const revision = liveRevisionRef.current;
+      try {
+        if (kind === 'live') {
+          const live = await auctionBackend.fetchUserLive();
+          // Something newer arrived while this was loading; the reload it started follows.
+          if (revision !== liveRevisionRef.current || !stageRef.current) return;
+          const change = compareStage(stageRef.current, live.stage);
+          stageRef.current = live.stage;
+          serverClockOffsetRef.current = Date.parse(live.myStatus.serverNow) - Date.now();
+          setSnapshot((prev) => {
+            if (!prev) return prev;
+            const stage = change === 'none' ? prev.stage : live.stage;
+            const myStatus = isSameBidStatus(prev.myStatus, live.myStatus) ? prev.myStatus : live.myStatus;
+            return stage === prev.stage && myStatus === prev.myStatus ? prev : { ...prev, stage, myStatus };
+          });
+          if (change === 'stage') queuedSyncRef.current = 'full';
+          return;
+        }
+        const [data, ready, wheelPool] = await Promise.all([
+          auctionBackend.fetchUserSnapshot(profileId),
+          auctionBackend.fetchLobbyReadiness().catch(() => null),
+          needWheelPoolRef.current
+            ? auctionBackend.fetchWheelPoolPlayers().catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        const newer = revision !== liveRevisionRef.current;
+        if (!newer) stageRef.current = data.stage;
+        serverClockOffsetRef.current = Date.parse(data.myStatus.serverNow) - Date.now();
+        setSnapshot((prev) =>
+          newer && prev ? { ...data, stage: prev.stage, myStatus: prev.myStatus } : data
+        );
+        if (ready) setReadiness(ready);
+        if (wheelPool) updateWheelPlayersIfChanged(wheelPool);
+      } catch {
+        // Keep what is on screen; the fallback poll retries.
+      } finally {
+        inFlightRef.current = false;
+        const queued = queuedSyncRef.current;
+        if (queued) {
+          queuedSyncRef.current = null;
+          void sync(queued);
+        }
+      }
+    },
+    [profileId, updateWheelPlayersIfChanged]
+  );
+
+  const refresh = useCallback(() => sync('full'), [sync]);
+
   useEffect(() => {
-    if (!profile) return undefined;
-    void refresh();
+    if (!profileId) return undefined;
+    void sync('full');
     void auctionBackend.heartbeatPresence();
 
-    const unsub = auctionBackend.subscribeUser(
-      profile.id,
-      () => {
-        void refresh();
-      },
-      (nextStage) => {
+    let connected = false;
+    let dropped = false;
+    const unsub = auctionBackend.subscribeUser(profileId, {
+      onUpdate: () => void sync('full'),
+      onStageChange: (nextStage) => {
+        const prevStage = stageRef.current;
+        liveRevisionRef.current++;
+        if (prevStage) stageRef.current = nextStage;
         setSnapshot((prev) => (prev ? { ...prev, stage: nextStage } : prev));
-      }
-    );
-    const unsubPresence = auctionBackend.subscribeLobbyPresence(profile, (ids) => {
+        // A bid only needs the stage and this captain's status. A new player or verdict needs everything.
+        void sync(prevStage && compareStage(prevStage, nextStage) !== 'stage' ? 'live' : 'full');
+      },
+      // Fires for this captain's own presence heartbeat as well as purse changes.
+      onProfileChange: () => void sync('live'),
+      onConnectionChange: (online) => {
+        // After a dropped connection, reload once to pick up anything missed.
+        if (online && dropped) void sync('full');
+        dropped = !online;
+        connected = online;
+      },
+    });
+    const unsubPresence = auctionBackend.subscribeLobbyPresence(profileRef.current, (ids) => {
       setOnlineIds(ids);
     });
-    const liveInterval = window.setInterval(() => {
-      if (inFlightRef.current) return;
-      inFlightRef.current = true;
-      const tasks: Promise<unknown>[] = [
-        auctionBackend.fetchUserSnapshot(profile.id).then(setSnapshot),
-      ];
-      if (needWheelPoolRef.current) {
-        tasks.push(
-          auctionBackend.fetchWheelPoolPlayers().then((pool) => {
-            updateWheelPlayersIfChanged(pool);
-          })
-        );
-      }
-      void Promise.all(tasks)
-        .catch(() => {})
-        .finally(() => {
-          inFlightRef.current = false;
-          if (queuedRefreshRef.current) {
-            queuedRefreshRef.current = false;
-            void refresh();
-          }
-        });
+    let seconds = 0;
+    const pollTimer = window.setInterval(() => {
+      seconds++;
+      if (document.hidden) return;
+      // Realtime delivers changes at once. This covers a dropped connection or a missed event.
+      const action = stageRef.current ? nextPollAction(seconds, connected) : 'full';
+      if (action) void sync(action);
     }, 1000);
     const syncPresenceNow = () => {
       void auctionBackend.heartbeatPresence();
@@ -161,7 +202,7 @@ export const BidderPortal: React.FC = () => {
     const onVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
         syncPresenceNow();
-        void refresh();
+        void sync('full');
       }
     };
     window.addEventListener('focus', onVisibilityOrFocus);
@@ -170,12 +211,12 @@ export const BidderPortal: React.FC = () => {
     return () => {
       unsub();
       unsubPresence();
-      window.clearInterval(liveInterval);
+      window.clearInterval(pollTimer);
       window.clearInterval(hbInterval);
       window.removeEventListener('focus', onVisibilityOrFocus);
       document.removeEventListener('visibilitychange', onVisibilityOrFocus);
     };
-  }, [profile, refresh, updateWheelPlayersIfChanged]);
+  }, [profileId, sync]);
 
   // Return Captains to default Waiting/Roulette screen right after SOLD / UNSOLD verdict,
   // and always re-open wheel overlay when Roulette Handler spins.
@@ -366,12 +407,17 @@ export const BidderPortal: React.FC = () => {
       const res = await auctionBackend.placeBid(profile.id, amount);
       if (!res.ok) {
         showToast(res.error ?? 'Bid rejected.', 'warning');
-        void refresh();
+        void sync('live');
       } else {
         soundEngine.playBidTick(soundEnabled);
         showToast(`Bid placed: ${formatCurrency(amount, settings.currencyLabel)}`, 'success');
         setCustomBid('');
-        await refresh();
+        // The server accepted the bid, so anything still loading from before it is out of date.
+        liveRevisionRef.current++;
+        setSnapshot((prev) =>
+          prev ? { ...prev, myStatus: { ...prev.myStatus, isHighestBidder: true } } : prev
+        );
+        void sync('live');
       }
     } finally {
       setBidding(false);
@@ -632,7 +678,7 @@ export const BidderPortal: React.FC = () => {
                   wheelTheme={
                     createEventProfile(settings.eventProfile, settings.auctionName).rouletteTheme
                   }
-                  serverNow={myStatus.serverNow}
+                  serverNow={new Date(Date.now() + serverClockOffsetRef.current).toISOString()}
                   onAfterOpen={() => void refresh()}
                 />
               </div>

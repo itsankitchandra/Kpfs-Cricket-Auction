@@ -1,5 +1,3 @@
-import Papa from 'papaparse';
-import * as XLSX from 'xlsx';
 import {
   addPurchase,
   BudgetConfig,
@@ -38,12 +36,13 @@ export function generateBudgetCsv(teams: Team[], purchases: Purchase[], config: 
   return lines.join('\r\n');
 }
 
-export function exportBudgetToExcel(
+export async function exportBudgetToExcel(
   teams: Team[],
   purchases: Purchase[],
   config: BudgetConfig,
   fileName = 'kpfs-budget-calculator.xlsx'
-): void {
+): Promise<void> {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
 
   // Sheet 1: Overview of all teams
@@ -183,7 +182,7 @@ export async function importPurchasesFromCsvFile(params: {
   config: BudgetConfig;
 }): Promise<CsvImportSummary> {
   const { file, activeTeam, teams, existingPurchases, config } = params;
-  const text = await file.text();
+  const [{ default: Papa }, text] = await Promise.all([import('papaparse'), file.text()]);
   const parsed = Papa.parse<Record<string, string>>(text, {
     header: true,
     skipEmptyLines: true,

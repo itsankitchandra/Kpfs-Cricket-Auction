@@ -12,7 +12,12 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { auctionBackend } from '../services/backend';
-import { DEFAULT_ROULETTE_THEME, PlayerRole, RouletteOperatorSnapshot } from '../types/auction';
+import {
+  AuctionPublicState,
+  DEFAULT_ROULETTE_THEME,
+  PlayerRole,
+  RouletteOperatorSnapshot,
+} from '../types/auction';
 import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { CaptainLobbyStatusCard } from '../components/CaptainLobbyStatusCard';
@@ -21,6 +26,7 @@ import { HighestBidCenterPop } from '../components/HighestBidCenterPop';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { formatCurrency } from '../utils/formatters';
 import { createEventProfile, syncDocumentTitle } from '../utils/auctionLogic';
+import { compareStage, isTeamUnchanged, nextPollAction } from '../utils/liveSync';
 import { soundEngine } from '../utils/sound';
 
 export const RouletteOperatorPortal: React.FC = () => {
@@ -40,15 +46,30 @@ export const RouletteOperatorPortal: React.FC = () => {
   const queuedRefreshRef = useRef(false);
   const lastCueAtRef = useRef<string | null>(null);
 
+  const stagePollInFlightRef = useRef(false);
+  const refreshStartedAtRef = useRef(0);
+  const liveRevisionRef = useRef(0);
+  const stageRef = useRef<AuctionPublicState | null>(null);
+  const snapshotRef = useRef<RouletteOperatorSnapshot | null>(null);
+  snapshotRef.current = snapshot;
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+  const isOperator = Boolean(profile?.approved && profile.role === 'roulette');
+
   const refresh = useCallback(async () => {
     if (refreshInFlightRef.current) {
       queuedRefreshRef.current = true;
       return;
     }
     refreshInFlightRef.current = true;
+    refreshStartedAtRef.current = Date.now();
+    const revision = ++liveRevisionRef.current;
     try {
       const data = await auctionBackend.fetchRouletteOperatorSnapshot();
-      setSnapshot(data);
+      // Keep a stage that arrived over Realtime while this was loading; it is newer.
+      const newer = revision !== liveRevisionRef.current;
+      if (!newer) stageRef.current = data.stage;
+      setSnapshot((prev) => (newer && prev ? { ...data, stage: prev.stage } : data));
     } catch {
       // ignore transient poll error
     } finally {
@@ -60,22 +81,94 @@ export const RouletteOperatorPortal: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => {
-    if (!profile || !profile.approved || profile.role !== 'roulette') return undefined;
-    void refresh();
-    const unsubBroadcast = auctionBackend.subscribePublicBroadcast(
-      () => {
-        void refresh();
-      },
-      (nextStage) => {
-        setSnapshot((prev) => (prev ? { ...prev, stage: nextStage } : prev));
+  // A bid only changes the stage row, which arrives here directly.
+  // A new player, verdict or spin also moves players, purses and photos.
+  const applyStage = useCallback(
+    (stage: AuctionPublicState) => {
+      const change = stageRef.current ? compareStage(stageRef.current, stage) : 'stage';
+      if (change === 'none') return;
+      if (stageRef.current) {
+        liveRevisionRef.current++;
+        stageRef.current = stage;
+        setSnapshot((prev) => (prev ? { ...prev, stage } : prev));
       }
-    );
-    const unsubPresence = auctionBackend.subscribeLobbyPresence(profile, (ids) => {
+      if (change === 'stage') void refresh();
+    },
+    [refresh]
+  );
+
+  const pollStage = useCallback(async () => {
+    if (refreshInFlightRef.current || stagePollInFlightRef.current) return;
+    stagePollInFlightRef.current = true;
+    const revision = liveRevisionRef.current;
+    try {
+      const stage = await auctionBackend.fetchPublicStage();
+      // Skip a result that Realtime or a full reload has already overtaken.
+      if (revision === liveRevisionRef.current) applyStage(stage);
+    } catch {
+      // The next poll retries.
+    } finally {
+      stagePollInFlightRef.current = false;
+    }
+  }, [applyStage]);
+
+  useEffect(
+    () =>
+      // Photos load in the background after a snapshot; show each batch as it arrives.
+      auctionBackend.onPlayerPhotosLoaded(() => {
+        setSnapshot((prev) => {
+          if (!prev) return prev;
+          const players = auctionBackend.withPlayerPhotos(prev.players);
+          return players === prev.players ? prev : { ...prev, players };
+        });
+      }),
+    []
+  );
+
+  useEffect(() => {
+    if (!isOperator) return undefined;
+    void refresh();
+    let connected = false;
+    let dropped = false;
+    let refreshTimer: number | undefined;
+    // Coalesce bursts such as a bulk player import into one reload.
+    const scheduleRefresh = () => {
+      if (refreshTimer !== undefined) return;
+      const since = Date.now();
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = undefined;
+        // A reload that began after this change already includes it.
+        if (refreshStartedAtRef.current < since) void refresh();
+      }, 400);
+    };
+    const unsubBroadcast = auctionBackend.subscribePublicBroadcast({
+      onUpdate: scheduleRefresh,
+      onStageChange: applyStage,
+      onProfileChange: (changed) => {
+        // Presence heartbeats arrive every few seconds. Reload only when a team changed
+        // or a captain shown as offline has come online.
+        const current = snapshotRef.current;
+        const shownOnline = current?.readiness.captains.find((c) => c.id === changed.id)?.isOnline !== false;
+        if (!current || !shownOnline || !isTeamUnchanged(current.teams, changed)) scheduleRefresh();
+      },
+      onConnectionChange: (online) => {
+        // After a dropped connection, reload once to pick up anything missed.
+        if (online && dropped) void refresh();
+        dropped = !online;
+        connected = online;
+      },
+    });
+    const unsubPresence = auctionBackend.subscribeLobbyPresence(profileRef.current, (ids) => {
       setOnlineIds(ids);
     });
+    let seconds = 0;
     const interval = window.setInterval(() => {
-      void refresh();
+      seconds++;
+      if (document.hidden) return;
+      // Realtime delivers changes at once. The reload every 5 s also notices captains going offline.
+      const action = stageRef.current ? nextPollAction(seconds, connected, connected ? 5 : 2) : 'full';
+      if (action === 'full') void refresh();
+      else if (action === 'live') void pollStage();
     }, 1000);
     const onVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
@@ -88,10 +181,11 @@ export const RouletteOperatorPortal: React.FC = () => {
       unsubBroadcast();
       unsubPresence();
       window.clearInterval(interval);
+      window.clearTimeout(refreshTimer);
       window.removeEventListener('focus', onVisibilityOrFocus);
       document.removeEventListener('visibilitychange', onVisibilityOrFocus);
     };
-  }, [profile, refresh]);
+  }, [isOperator, refresh, applyStage, pollStage]);
 
   // Auto-return centered Roulette Wheel ~3.1s after SOLD / UNSOLD verdict
   useEffect(() => {

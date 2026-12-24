@@ -33,17 +33,18 @@ function normalizeEmpId(raw: unknown): string | null {
 }
 
 async function checkEmployeeIdDuplicate(supabaseAdmin: any, cleanEmpId: string) {
+  // Narrow the rows in Postgres, then compare exactly so legacy spacing and case still match.
+  const pattern = `%${cleanEmpId.replace(/[\\%_]/g, '\\$&').replace(/ /g, '%')}%`;
   const [{ data: regRows }, { data: poolRows }] = await Promise.all([
     supabaseAdmin
       .from('player_registrations')
-      .select('id, name, employee_id, status, source')
-      .not('employee_id', 'is', null)
-      .limit(5000),
+      .select('name, employee_id, status')
+      .in('status', ['pending', 'approved'])
+      .ilike('employee_id', pattern),
     supabaseAdmin
       .from('players')
-      .select('id, name, employee_id, status')
-      .not('employee_id', 'is', null)
-      .limit(5000),
+      .select('name, employee_id')
+      .ilike('employee_id', pattern),
   ]);
 
   const matchedPool = (poolRows ?? []).find(
@@ -103,27 +104,6 @@ export default async function handler(req: any, res: any) {
     return res.status(200).json(check);
   }
 
-  // Enforce Admin cutoff toggle on registrations
-  const { data: settingsRow } = await supabaseAdmin
-    .from('auction_settings')
-    .select('sponsors')
-    .eq('id', 1)
-    .maybeSingle();
-  const rawSponsors = Array.isArray(settingsRow?.sponsors) ? settingsRow.sponsors : [];
-  const eventMarker = rawSponsors.find((s: any) => s?.id === '__kpfs_event_profile__');
-  if (eventMarker?.name) {
-    try {
-      const parsedEvent = JSON.parse(eventMarker.name);
-      if (parsedEvent?.registrationsOpen === false) {
-        return res.status(403).json({
-          error: 'Player registrations are currently closed by the Admin Host.',
-        });
-      }
-    } catch {
-      // Allow open default
-    }
-  }
-
   let body: RegisterPlayerBody;
   try {
     body = (typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {}) as RegisterPlayerBody;
@@ -161,31 +141,49 @@ export default async function handler(req: any, res: any) {
     });
   }
 
-  if (cleanEmpId) {
-    const dupCheck = await checkEmployeeIdDuplicate(supabaseAdmin, cleanEmpId).catch(() => ({
-      exists: false as const,
-    }));
-    if (dupCheck.exists) {
-      const placeLabel =
-        dupCheck.where === 'pool'
-          ? 'already in the Players Pool'
-          : dupCheck.where === 'approved'
-            ? 'already Approved'
-            : 'already pending approval';
-      return res.status(409).json({
-        error: `KPFS Employee ID ${cleanEmpId} is ${placeLabel}${dupCheck.matchedName ? ` (${dupCheck.matchedName})` : ''}.`,
-      });
+  // These reads are independent. Nothing is written until every check has finished.
+  const [{ data: settingsRow }, dupCheck, { data: pendingMatches }] = await Promise.all([
+    // Enforce Admin cutoff toggle on registrations
+    supabaseAdmin.from('auction_settings').select('sponsors').eq('id', 1).maybeSingle(),
+    cleanEmpId
+      ? checkEmployeeIdDuplicate(supabaseAdmin, cleanEmpId).catch(() => ({ exists: false as const }))
+      : { exists: false as const },
+    // Match pending invite row for same email, or identical same-person pending re-submission
+    supabaseAdmin
+      .from('player_registrations')
+      .select('id, name, source, employee_id')
+      .ilike('email', cleanEmail)
+      .eq('status', 'pending')
+      .order('created_at', { ascending: false })
+      .limit(10),
+  ]);
+
+  const rawSponsors = Array.isArray(settingsRow?.sponsors) ? settingsRow.sponsors : [];
+  const eventMarker = rawSponsors.find((s: any) => s?.id === '__kpfs_event_profile__');
+  if (eventMarker?.name) {
+    try {
+      const parsedEvent = JSON.parse(eventMarker.name);
+      if (parsedEvent?.registrationsOpen === false) {
+        return res.status(403).json({
+          error: 'Player registrations are currently closed by the Admin Host.',
+        });
+      }
+    } catch {
+      // Allow open default
     }
   }
 
-  // Match pending invite row for same email, or identical same-person pending re-submission
-  const { data: pendingMatches } = await supabaseAdmin
-    .from('player_registrations')
-    .select('id, name, source, employee_id')
-    .ilike('email', cleanEmail)
-    .eq('status', 'pending')
-    .order('created_at', { ascending: false })
-    .limit(10);
+  if (dupCheck.exists) {
+    const placeLabel =
+      dupCheck.where === 'pool'
+        ? 'already in the Players Pool'
+        : dupCheck.where === 'approved'
+          ? 'already Approved'
+          : 'already pending approval';
+    return res.status(409).json({
+      error: `KPFS Employee ID ${cleanEmpId} is ${placeLabel}${dupCheck.matchedName ? ` (${dupCheck.matchedName})` : ''}.`,
+    });
+  }
 
   const normNameLower = cleanName.toLowerCase();
   const matchedPending = (pendingMatches ?? []).find((row: any) => {

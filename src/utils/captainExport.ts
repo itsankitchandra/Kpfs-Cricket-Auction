@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import type { AuctionSettings, Player, Profile } from '../types/auction.ts';
 
 export interface CaptainSquadExportInput {
@@ -181,7 +180,8 @@ export function generateCaptainBoughtCsv(input: CaptainSquadExportInput): string
   return rows.join('\r\n');
 }
 
-export function exportCaptainSquadExcel(input: CaptainSquadExportInput): string {
+export async function exportCaptainSquadExcel(input: CaptainSquadExportInput): Promise<string> {
+  const XLSX = await import('xlsx');
   const m = buildCaptainSquadReportModel(input);
   const wb = XLSX.utils.book_new();
 

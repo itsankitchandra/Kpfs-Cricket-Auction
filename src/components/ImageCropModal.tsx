@@ -41,7 +41,9 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
 
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
-  const [zoom, setZoom] = useState(1.1);
+  // A logo has to stay visible edge to edge; a portrait fills the frame.
+  const defaultZoom = fitMode === 'contain' ? 1 : 1.1;
+  const [zoom, setZoom] = useState(defaultZoom);
   const [rotation, setRotation] = useState(0); // 0, 90, 180, 270
   const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
@@ -62,7 +64,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     }
     setImgLoaded(false);
     setImgError(false);
-    setZoom(1.1);
+    setZoom(defaultZoom);
     setRotation(0);
     setOffset({ x: 0, y: 0 });
 
@@ -81,7 +83,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
       setImgError(true);
     };
     img.src = imageSrc;
-  }, [open, imageSrc]);
+  }, [open, imageSrc, defaultZoom]);
 
   const drawCrop = useCallback(
     (targetCanvas: HTMLCanvasElement, targetSize: number, withGuide = false) => {
@@ -320,7 +322,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
                 type="button"
                 onClick={() => {
                   setOffset({ x: 0, y: 0 });
-                  setZoom(1.1);
+                  setZoom(defaultZoom);
                   setRotation(0);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/10"
@@ -356,7 +358,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl kpfs-gradient px-5 py-2.5 text-xs font-extrabold uppercase text-white shadow-glowKpfs hover:brightness-110 disabled:opacity-45"
           >
             <Check className="h-4 w-4" />
-            Confirm &amp; Set Photo
+            {fitMode === 'contain' ? 'Confirm & Set Logo' : 'Confirm & Set Photo'}
           </button>
         </div>
       </div>

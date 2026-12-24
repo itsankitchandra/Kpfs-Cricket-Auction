@@ -143,17 +143,29 @@ export interface UpdateCaptainInput {
   approved: boolean;
 }
 
+export interface LiveRealtimeHandlers {
+  /** Settings, players or other data changed. */
+  onUpdate: () => void;
+  /** The stage row changed. Called instead of onUpdate, because a bid need not reload everything. */
+  onStageChange: (stage: AuctionPublicState) => void;
+  /** A profile changed, e.g. a presence heartbeat. Falls back to onUpdate when omitted. */
+  onProfileChange?: (profile: Profile) => void;
+  onConnectionChange?: (connected: boolean) => void;
+}
+
 export interface AdminRealtimeHandlers {
   onBidInsert?: (bid: BidRecord) => void;
   onStageChange?: (stage: AuctionAdminState) => void;
   onRegistrationChange?: () => void;
-  onProfileUpdate?: (profile: Profile) => void;
+  /** `hasLogo` is false when Realtime left the unchanged logo out of the update. */
+  onProfileUpdate?: (profile: Profile, hasLogo: boolean) => void;
   onConnectionChange?: (connected: boolean) => void;
 }
 
 export interface AuctionBackendAdapter {
   readonly mode: 'supabase';
-  getSessionProfile(): Promise<Profile | null>;
+  /** `onSessionUser` runs as soon as the stored session is read, before the profile request. */
+  getSessionProfile(onSessionUser?: (userId: string) => void): Promise<Profile | null>;
   signIn(identifier: string, password: string): Promise<Profile>;
   getInvitePreview(token: string): Promise<InvitePreview>;
   signOut(): Promise<void>;
@@ -258,16 +270,25 @@ export interface AuctionBackendAdapter {
 
   // Public Broadcast (OBS Overlay / Projector) & Self-Registration
   fetchEventProfile(): Promise<EventProfile>;
+  subscribeEventProfile(onUpdate: () => void, onConnection: (connected: boolean) => void): () => void;
   fetchPublicBroadcastSnapshot(): Promise<PublicBroadcastSnapshot>;
   advanceWelcomeAutoTheme(reason: 'enter' | 'interval'): Promise<WelcomeAutoCycleResult>;
-  subscribePublicBroadcast(onUpdate: () => void, onStageChange?: (stage: AuctionPublicState) => void): () => void;
+  /** The stage row alone, for a cheap check that nothing was missed. */
+  fetchPublicStage(): Promise<AuctionPublicState>;
+  subscribePublicBroadcast(handlers: LiveRealtimeHandlers): () => void;
+  /** Photos load in the background after a snapshot; this reports each batch as it arrives. */
+  onPlayerPhotosLoaded(listener: () => void): () => void;
+  /** Returns the same array when no loaded photo is missing from it. */
+  withPlayerPhotos(players: Player[]): Player[];
   checkRegistrationEmployeeId(employeeId: string): Promise<RegistrationDuplicateCheck>;
   registerPublicPlayer(input: PublicPlayerRegistrationInput): Promise<void>;
 
   // User (Bidder) Anonymous APIs
   fetchUserSnapshot(userId: string): Promise<UserSnapshot>;
   fetchWheelPoolPlayers(): Promise<Player[]>;
-  subscribeUser(userId: string, onUpdate: () => void, onStageChange?: (stage: AuctionPublicState) => void): () => void;
+  /** Stage and the caller's bid status only; the full snapshot also reloads the squad and photos. */
+  fetchUserLive(): Promise<Pick<UserSnapshot, 'stage' | 'myStatus'>>;
+  subscribeUser(userId: string, handlers: LiveRealtimeHandlers): () => void;
   placeBid(userId: string, amount: number): Promise<{ ok: boolean; error?: string }>;
 
   // Live Lobby Presence & Synced Casino Roulette
