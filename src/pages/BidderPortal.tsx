@@ -27,6 +27,7 @@ import { LobbyReadiness, Player, UserSnapshot } from '../types/auction';
 import { KpfsLogo } from '../components/KpfsLogo';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { PlayerAvatar } from '../components/PlayerAvatar';
+import { TeamLogoBadge } from '../components/TeamLogoBadge';
 import { CaptainLobbyStatusCard } from '../components/CaptainLobbyStatusCard';
 import {
   CaptainBoughtSquadPanel,
@@ -412,6 +413,13 @@ export const BidderPortal: React.FC = () => {
                 heightClass="h-7"
               />
             </div>
+            <TeamLogoBadge
+              teamCode={profile.teamCode}
+              teamColor={profile.teamColor}
+              teamLogoUrl={profile.teamLogoUrl || settings.eventProfile?.teamLogos?.[profile.id]}
+              teamName={profile.teamName}
+              size="lg"
+            />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="max-w-[260px] sm:max-w-[380px] lg:max-w-[460px] line-clamp-2 font-geo text-sm sm:text-base font-extrabold uppercase text-white leading-tight">

@@ -30,6 +30,7 @@ import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { useTheme } from '../context/ThemeContext';
 import { ProjectorStageView } from '../components/ProjectorThemes';
 import { PlayerAvatar } from '../components/PlayerAvatar';
+import { TeamLogoBadge } from '../components/TeamLogoBadge';
 import { QrCodeBox } from '../components/QrCodeBox';
 import { CenterCasinoRouletteStage } from '../components/CenterCasinoRouletteStage';
 import { WelcomeStageView } from '../components/WelcomeStageView';
@@ -545,7 +546,17 @@ export const ProjectorPage: React.FC = () => {
                         className="w-28 sm:w-32 shrink-0 flex flex-col items-center justify-center p-4 text-white"
                         style={{ backgroundColor: team.teamColor }}
                       >
-                        <Shield className="h-9 w-9 mb-1 opacity-90" />
+                        {team.teamLogoUrl ? (
+                          <div className="mb-1.5 flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl border border-white/25 bg-slate-950/70 p-1 shadow">
+                            <img
+                              src={team.teamLogoUrl}
+                              alt={`${team.teamName} logo`}
+                              className="h-full w-full object-contain"
+                            />
+                          </div>
+                        ) : (
+                          <Shield className="h-9 w-9 mb-1 opacity-90" />
+                        )}
                         <div className="font-display text-2xl font-extrabold">{team.teamCode}</div>
                         <div className="text-[10px] font-bold uppercase opacity-80 truncate max-w-full">
                           {team.captainName}
@@ -617,13 +628,13 @@ export const ProjectorPage: React.FC = () => {
                           className="hover:bg-white/5 cursor-pointer"
                         >
                           <td className="py-3 px-4 font-bold text-white flex items-center gap-2.5">
-                            <span
-                              data-keep-dark="true"
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg font-display text-xs font-extrabold text-white"
-                              style={{ backgroundColor: team.teamColor }}
-                            >
-                              {team.teamCode}
-                            </span>
+                            <TeamLogoBadge
+                              teamCode={team.teamCode}
+                              teamColor={team.teamColor}
+                              teamLogoUrl={team.teamLogoUrl}
+                              teamName={team.teamName}
+                              size="sm"
+                            />
                             {team.teamName}
                           </td>
                           <td className="py-3 px-4 text-slate-300">{team.captainName}</td>
@@ -936,13 +947,13 @@ export const ProjectorPage: React.FC = () => {
           <div className="w-full max-w-2xl rounded-3xl border border-white/20 bg-[#0A1633] p-6 shadow-2xl max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
               <div className="flex items-center gap-3">
-                <span
-                  data-keep-dark="true"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl font-display text-sm font-extrabold text-white"
-                  style={{ backgroundColor: selectedTeam.teamColor }}
-                >
-                  {selectedTeam.teamCode}
-                </span>
+                <TeamLogoBadge
+                  teamCode={selectedTeam.teamCode}
+                  teamColor={selectedTeam.teamColor}
+                  teamLogoUrl={selectedTeam.teamLogoUrl}
+                  teamName={selectedTeam.teamName}
+                  size="lg"
+                />
                 <div>
                   <h3 className="font-geo text-xl font-extrabold uppercase text-white">
                     {selectedTeam.teamName} Squad

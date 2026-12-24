@@ -9,8 +9,74 @@ interface UpdateCaptainRequestBody {
   teamName?: string;
   teamCode?: string;
   teamColor?: string;
+  teamLogoUrl?: string | null;
   totalPurse?: number;
   approved?: boolean;
+}
+
+const EVENT_PROFILE_MARKER_ID = '__kpfs_event_profile__';
+
+function sanitizeTeamLogoUrl(raw: unknown): string | null {
+  if (raw === null || raw === undefined) return null;
+  const cleaned = String(raw).trim();
+  if (!cleaned) return null;
+  if (/^(data:image\/|https?:\/\/)/i.test(cleaned) && cleaned.length <= 500_000) {
+    return cleaned;
+  }
+  return null;
+}
+
+async function persistFallbackTeamLogo(
+  supabaseAdmin: any,
+  userId: string,
+  logoUrl: string | null
+): Promise<void> {
+  const { data: settingsRow } = await supabaseAdmin
+    .from('auction_settings')
+    .select('auction_name, sponsors')
+    .eq('id', 1)
+    .maybeSingle();
+
+  const rawSponsors = Array.isArray(settingsRow?.sponsors) ? [...settingsRow.sponsors] : [];
+  const markerIdx = rawSponsors.findIndex((s: any) => s?.id === EVENT_PROFILE_MARKER_ID);
+  let parsedEvent: Record<string, any> = {
+    eventName: String(settingsRow?.auction_name || 'KPFS PREMIERE LEAGUE 2027').trim(),
+    subtitle: 'Live Cricket Player Auction',
+    managedBy: 'Kalpa Prisha Fund Services (KPFS)',
+  };
+  if (markerIdx >= 0 && typeof rawSponsors[markerIdx]?.name === 'string') {
+    try {
+      parsedEvent = JSON.parse(rawSponsors[markerIdx].name);
+    } catch {
+      // Keep base object
+    }
+  }
+  const existingLogos =
+    parsedEvent.teamLogos && typeof parsedEvent.teamLogos === 'object'
+      ? { ...parsedEvent.teamLogos }
+      : {};
+  if (logoUrl) {
+    existingLogos[userId] = logoUrl;
+  } else {
+    delete existingLogos[userId];
+  }
+  if (Object.keys(existingLogos).length > 0) {
+    parsedEvent.teamLogos = existingLogos;
+  } else {
+    delete parsedEvent.teamLogos;
+  }
+
+  const nextMarker = { id: EVENT_PROFILE_MARKER_ID, name: JSON.stringify(parsedEvent) };
+  if (markerIdx >= 0) {
+    rawSponsors[markerIdx] = nextMarker;
+  } else {
+    rawSponsors.push(nextMarker);
+  }
+
+  await supabaseAdmin
+    .from('auction_settings')
+    .update({ sponsors: rawSponsors, updated_at: new Date().toISOString() })
+    .eq('id', 1);
 }
 
 function makeTeamCode(name: string): string {
@@ -118,6 +184,8 @@ export default async function handler(req: any, res: any) {
   const teamColor = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : String(target.team_color || '#0DC0E8');
   const approved = typeof body.approved === 'boolean' ? body.approved : Boolean(target.approved);
   const password = String(body.password ?? '').trim();
+  const hasLogoField = Object.prototype.hasOwnProperty.call(body, 'teamLogoUrl');
+  const nextTeamLogoUrl = hasLogoField ? sanitizeTeamLogoUrl(body.teamLogoUrl) : undefined;
 
   if (password.length > 0 && password.length < 6) {
     return res.status(400).json({ error: 'Password must be at least 6 characters.' });
@@ -203,23 +271,47 @@ export default async function handler(req: any, res: any) {
     return res.status(400).json({ error: authUpdateErr.message });
   }
 
-  // 7. Update public.profiles row
-  const { data: updatedProfile, error: profErr } = await supabaseAdmin
+  // 7. Update public.profiles row (with seamless fallback if team_logo_url migration hasn't run yet)
+  const baseProfileUpdate: Record<string, unknown> = {
+    email,
+    username,
+    display_name: displayName,
+    team_name: teamName,
+    team_code: teamCode,
+    team_color: teamColor,
+    total_purse: nextTotal,
+    remaining_purse: nextRemaining,
+    approved,
+  };
+  const payloadWithLogo =
+    hasLogoField ? { ...baseProfileUpdate, team_logo_url: nextTeamLogoUrl } : baseProfileUpdate;
+
+  let { data: updatedProfile, error: profErr } = await supabaseAdmin
     .from('profiles')
-    .update({
-      email,
-      username,
-      display_name: displayName,
-      team_name: teamName,
-      team_code: teamCode,
-      team_color: teamColor,
-      total_purse: nextTotal,
-      remaining_purse: nextRemaining,
-      approved,
-    })
+    .update(payloadWithLogo)
     .eq('id', userId)
     .select('*')
     .single();
+
+  if (profErr && /team_logo_url/i.test(profErr.message)) {
+    const retry = await supabaseAdmin
+      .from('profiles')
+      .update(baseProfileUpdate)
+      .eq('id', userId)
+      .select('*')
+      .single();
+    updatedProfile = retry.data;
+    profErr = retry.error;
+    if (!profErr && hasLogoField) {
+      await persistFallbackTeamLogo(supabaseAdmin, userId, nextTeamLogoUrl ?? null);
+      if (updatedProfile) {
+        (updatedProfile as Record<string, unknown>).team_logo_url = nextTeamLogoUrl ?? null;
+      }
+    }
+  } else if (!profErr && hasLogoField) {
+    // Keep fallback marker clean once native column succeeds
+    await persistFallbackTeamLogo(supabaseAdmin, userId, nextTeamLogoUrl ?? null);
+  }
 
   if (profErr || !updatedProfile) {
     return res.status(400).json({ error: profErr?.message || 'Failed updating Captain profile.' });

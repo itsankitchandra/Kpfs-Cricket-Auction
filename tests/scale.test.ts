@@ -6,6 +6,7 @@ import {
   makeUniqueTeamCode,
   pickDistinctCaptainColor,
 } from '../src/utils/batching.ts';
+import { createEventProfile } from '../src/utils/welcomeConfig.ts';
 
 test('chunkItems splits unlimited player IDs into URL-safe PostgREST chunks', () => {
   const ids = Array.from({ length: 1250 }, (_, idx) => `player-${idx + 1}`);
@@ -35,4 +36,15 @@ test('makeUniqueTeamCode guarantees unique short codes across 10+ identically pr
   assert.equal(codes[0], 'KPFS');
   assert.equal(codes[1], 'KPF2');
   assert.equal(codes[11], 'KPF12');
+});
+
+test('createEventProfile preserves fallback teamLogos map cleanly while ignoring invalid entries', () => {
+  const profile = createEventProfile({
+    eventName: 'KPFS Season 2',
+    teamLogos: {
+      'cap-1': 'data:image/png;base64,AAA',
+      'cap-empty': '',
+    },
+  });
+  assert.deepEqual(profile.teamLogos, { 'cap-1': 'data:image/png;base64,AAA' });
 });

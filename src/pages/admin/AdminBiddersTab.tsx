@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Crop,
   Download,
   Edit3,
   Eye,
@@ -31,6 +32,8 @@ import {
 import { auctionBackend } from '../../services/backend';
 import { useToast } from '../../context/ToastContext';
 import { PlayerAvatar } from '../../components/PlayerAvatar';
+import { TeamLogoBadge } from '../../components/TeamLogoBadge';
+import { ImageCropModal } from '../../components/ImageCropModal';
 import { CaptainInviteModal } from '../../components/CaptainInviteModal';
 import { formatCurrency } from '../../utils/formatters';
 import { calculateBidderMaxBid } from '../../utils/auctionLogic';
@@ -90,6 +93,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
   const [editTeamName, setEditTeamName] = useState('');
   const [editTeamCode, setEditTeamCode] = useState('');
   const [editTeamColor, setEditTeamColor] = useState('#0DC0E8');
+  const [editTeamLogoUrl, setEditTeamLogoUrl] = useState<string | null>(null);
   const [editTotalPurse, setEditTotalPurse] = useState<number>(300000);
   const [editApproved, setEditApproved] = useState<boolean>(true);
   const [editSaving, setEditSaving] = useState(false);
@@ -109,6 +113,29 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
   const [newTeam, setNewTeam] = useState('');
   const [newColor, setNewColor] = useState(() => pickDistinctCaptainColor(bidders.length));
   const [newPurse, setNewPurse] = useState(settings.categoryRules?.teamBudget ?? 300000);
+  const [newTeamLogoUrl, setNewTeamLogoUrl] = useState<string | null>(null);
+  const [inviteLogoError, setInviteLogoError] = useState(false);
+
+  const [logoCropState, setLogoCropState] = useState<{ mode: 'edit' | 'add'; src: string } | null>(
+    null
+  );
+
+  const handleTeamLogoFileSelect =
+    (mode: 'edit' | 'add') => (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setLogoCropState({ mode, src: reader.result });
+        }
+      };
+      reader.onerror = () => {
+        showToast('Failed to read team logo image.', 'error');
+      };
+      reader.readAsDataURL(file);
+    };
 
   const handleCaptainExcelSelect = async (file: File) => {
     try {
@@ -205,6 +232,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
     setEditTeamName(b.teamName);
     setEditTeamCode(b.teamCode);
     setEditTeamColor(b.teamColor || '#0DC0E8');
+    setEditTeamLogoUrl(b.teamLogoUrl ?? null);
     setEditTotalPurse(b.totalPurse);
     setEditApproved(b.approved);
     setEditError(null);
@@ -241,6 +269,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
         teamName: editTeamName.trim(),
         teamCode: editTeamCode.trim().toUpperCase(),
         teamColor: editTeamColor,
+        teamLogoUrl: editTeamLogoUrl,
         totalPurse: parsedPurse,
         approved: editApproved,
       });
@@ -274,6 +303,12 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
 
   const handleCreateSingleCaptain = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!newTeamLogoUrl) {
+      setInviteLogoError(true);
+      showToast('Please upload & crop a Team Logo before inviting a new Captain.', 'warning');
+      return;
+    }
+    setInviteLogoError(false);
     setProvisioning(true);
     try {
       const normalizedUser =
@@ -291,6 +326,7 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
             password: newPassword.trim() || `Kpfs@${Math.floor(1000 + Math.random() * 9000)}`,
             teamName: newTeam.trim(),
             teamColor: newColor,
+            teamLogoUrl: newTeamLogoUrl,
             startingPurse: Number(newPurse) || 1000000,
             playerNames: [],
           },
@@ -303,6 +339,8 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
       setNewDisplay('');
       setNewUsername('');
       setNewTeam('');
+      setNewTeamLogoUrl(null);
+      setInviteLogoError(false);
       setNewColor(pickDistinctCaptainColor(bidders.length + 1));
       setNewPassword(`Kpfs@${Math.floor(1000 + Math.random() * 9000)}`);
       setInviteModalCaptains(created);
@@ -400,6 +438,8 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
             onClick={() => {
               setNewColor(pickDistinctCaptainColor(bidders.length));
               setNewPurse(settings.categoryRules?.teamBudget ?? 300000);
+              setNewTeamLogoUrl(null);
+              setInviteLogoError(false);
               setAddModalOpen(true);
             }}
             className="inline-flex items-center gap-1.5 rounded-xl kpfs-gradient px-4 py-2 text-xs font-extrabold uppercase text-white shadow-glowKpfs hover:brightness-110"
@@ -748,13 +788,13 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                     <tr key={b.id} className="hover:bg-white/[0.03]">
                       <td className="py-3 px-4 font-bold text-white">
                         <div className="flex items-center gap-2.5">
-                          <span
-                            data-keep-dark="true"
-                            className="flex h-8 w-8 items-center justify-center rounded-lg font-display text-xs font-extrabold text-white"
-                            style={{ backgroundColor: b.teamColor }}
-                          >
-                            {b.teamCode}
-                          </span>
+                          <TeamLogoBadge
+                            teamCode={b.teamCode}
+                            teamColor={b.teamColor}
+                            teamLogoUrl={b.teamLogoUrl}
+                            teamName={b.teamName}
+                            size="md"
+                          />
                           <div>
                             <div>{b.teamName}</div>
                             <div className="text-[11px] text-slate-400 font-normal">
@@ -845,13 +885,13 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
 
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      data-keep-dark="true"
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl font-display text-sm font-extrabold text-white"
-                      style={{ backgroundColor: bidder.teamColor }}
-                    >
-                      {bidder.teamCode}
-                    </div>
+                    <TeamLogoBadge
+                      teamCode={bidder.teamCode}
+                      teamColor={bidder.teamColor}
+                      teamLogoUrl={bidder.teamLogoUrl}
+                      teamName={bidder.teamName}
+                      size="xl"
+                    />
                     <div className="min-w-0">
                       <div className="truncate font-geo text-lg font-extrabold text-white">
                         {bidder.teamName}
@@ -1030,13 +1070,13 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
           <div className="glass-card w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0C1222] p-6">
             <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-3 min-w-0">
-                <span
-                  data-keep-dark="true"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-display text-xs font-extrabold text-white shadow"
-                  style={{ backgroundColor: editTeamColor }}
-                >
-                  {editTeamCode || editingBidder.teamCode}
-                </span>
+                <TeamLogoBadge
+                  teamCode={editTeamCode || editingBidder.teamCode}
+                  teamColor={editTeamColor}
+                  teamLogoUrl={editTeamLogoUrl}
+                  teamName={editTeamName}
+                  size="lg"
+                />
                 <div className="min-w-0">
                   <h3 className="truncate font-geo text-lg font-extrabold uppercase text-white">
                     Edit Captain — {editingBidder.teamName}
@@ -1086,6 +1126,60 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                     onChange={(e) => setEditTeamName(e.target.value)}
                     className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
                   />
+                </div>
+              </div>
+
+              {/* Team Logo Upload & Crop (Optional for existing Captains) */}
+              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <TeamLogoBadge
+                    teamCode={editTeamCode || editingBidder.teamCode}
+                    teamColor={editTeamColor}
+                    teamLogoUrl={editTeamLogoUrl}
+                    teamName={editTeamName}
+                    size="xl"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold uppercase text-slate-300">
+                      Team Logo
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      {editTeamLogoUrl ? 'Custom team logo active' : 'Upload & crop team emblem (PNG / JPG)'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl border border-[#0DC0E8]/40 bg-[#0DC0E8]/15 px-3 py-1.5 text-xs font-bold text-[#0DC0E8] hover:bg-[#0DC0E8]/25">
+                    <Upload className="h-3.5 w-3.5" />
+                    {editTeamLogoUrl ? 'Change' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleTeamLogoFileSelect('edit')}
+                      className="hidden"
+                    />
+                  </label>
+                  {editTeamLogoUrl && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setLogoCropState({ mode: 'edit', src: editTeamLogoUrl })}
+                        className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/10"
+                        title="Crop & Align Team Logo"
+                      >
+                        <Crop className="h-3.5 w-3.5 text-[#0DC0E8]" />
+                        Crop
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditTeamLogoUrl(null)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
+                        title="Remove Team Logo"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -1415,6 +1509,66 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
                   />
                 </div>
               </div>
+
+              {/* Mandatory Team Logo for New Captain Invite */}
+              <div
+                className={`rounded-xl border p-3 transition ${
+                  inviteLogoError && !newTeamLogoUrl
+                    ? 'border-rose-500/70 bg-rose-500/10'
+                    : 'border-white/15 bg-white/[0.03]'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <TeamLogoBadge
+                      teamCode={
+                        newTeam.trim().replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4) ||
+                        'TEAM'
+                      }
+                      teamColor={newColor}
+                      teamLogoUrl={newTeamLogoUrl}
+                      teamName={newTeam}
+                      size="xl"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold uppercase text-slate-300">
+                        Team Logo *
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        {newTeamLogoUrl ? 'Logo cropped & set' : 'Required — upload & crop team logo'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl border border-[#0DC0E8]/40 bg-[#0DC0E8]/15 px-3 py-1.5 text-xs font-bold text-[#0DC0E8] hover:bg-[#0DC0E8]/25">
+                      <Upload className="h-3.5 w-3.5" />
+                      {newTeamLogoUrl ? 'Change' : 'Upload'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleTeamLogoFileSelect('add')}
+                        className="hidden"
+                      />
+                    </label>
+                    {newTeamLogoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setLogoCropState({ mode: 'add', src: newTeamLogoUrl })}
+                        className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/10"
+                        title="Re-crop Team Logo"
+                      >
+                        <Crop className="h-3.5 w-3.5 text-[#0DC0E8]" />
+                        Crop
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {inviteLogoError && !newTeamLogoUrl && (
+                  <p className="mt-2 text-[11px] font-semibold text-rose-300">
+                    Please upload &amp; crop a Team Logo to invite a new Captain.
+                  </p>
+                )}
+              </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setAddModalOpen(false)} className="rounded-xl border border-white/15 px-4 py-2 text-xs font-bold text-slate-300">
                   Cancel
@@ -1495,6 +1649,27 @@ export const AdminBiddersTab: React.FC<AdminBiddersTabProps> = ({ snapshot, onRe
           onClose={() => setInviteModalCaptains(null)}
         />
       )}
+
+      <ImageCropModal
+        open={Boolean(logoCropState)}
+        imageSrc={logoCropState?.src ?? null}
+        title="Crop & Align Team Logo"
+        subtitle="Drag to center your team logo, zoom or rotate, then confirm."
+        transparent
+        fitMode="contain"
+        outputSize={220}
+        onCancel={() => setLogoCropState(null)}
+        onConfirm={(croppedUrl) => {
+          if (logoCropState?.mode === 'edit') {
+            setEditTeamLogoUrl(croppedUrl);
+          } else if (logoCropState?.mode === 'add') {
+            setNewTeamLogoUrl(croppedUrl);
+            setInviteLogoError(false);
+          }
+          setLogoCropState(null);
+          showToast('Team logo cropped & set!', 'success');
+        }}
+      />
     </div>
   );
 };

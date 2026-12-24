@@ -9,8 +9,66 @@ interface CaptainPayloadItem {
   password: string;
   teamName?: string;
   teamColor?: string;
+  teamLogoUrl?: string | null;
   startingPurse?: number;
   playerNames?: string[];
+}
+
+const EVENT_PROFILE_MARKER_ID = '__kpfs_event_profile__';
+
+function sanitizeTeamLogoUrl(raw: unknown): string | null {
+  if (raw === null || raw === undefined) return null;
+  const cleaned = String(raw).trim();
+  if (!cleaned) return null;
+  if (/^(data:image\/|https?:\/\/)/i.test(cleaned) && cleaned.length <= 500_000) {
+    return cleaned;
+  }
+  return null;
+}
+
+async function persistFallbackTeamLogos(
+  supabaseAdmin: any,
+  entries: Array<[string, string]>
+): Promise<void> {
+  if (entries.length === 0) return;
+  const { data: settingsRow } = await supabaseAdmin
+    .from('auction_settings')
+    .select('auction_name, sponsors')
+    .eq('id', 1)
+    .maybeSingle();
+
+  const rawSponsors = Array.isArray(settingsRow?.sponsors) ? [...settingsRow.sponsors] : [];
+  const markerIdx = rawSponsors.findIndex((s: any) => s?.id === EVENT_PROFILE_MARKER_ID);
+  let parsedEvent: Record<string, any> = {
+    eventName: String(settingsRow?.auction_name || 'KPFS PREMIERE LEAGUE 2027').trim(),
+    subtitle: 'Live Cricket Player Auction',
+    managedBy: 'Kalpa Prisha Fund Services (KPFS)',
+  };
+  if (markerIdx >= 0 && typeof rawSponsors[markerIdx]?.name === 'string') {
+    try {
+      parsedEvent = JSON.parse(rawSponsors[markerIdx].name);
+    } catch {
+      // keep default
+    }
+  }
+  const teamLogos =
+    parsedEvent.teamLogos && typeof parsedEvent.teamLogos === 'object'
+      ? { ...parsedEvent.teamLogos }
+      : {};
+  for (const [id, url] of entries) {
+    teamLogos[id] = url;
+  }
+  parsedEvent.teamLogos = teamLogos;
+  const nextMarker = { id: EVENT_PROFILE_MARKER_ID, name: JSON.stringify(parsedEvent) };
+  if (markerIdx >= 0) {
+    rawSponsors[markerIdx] = nextMarker;
+  } else {
+    rawSponsors.push(nextMarker);
+  }
+  await supabaseAdmin
+    .from('auction_settings')
+    .update({ sponsors: rawSponsors, updated_at: new Date().toISOString() })
+    .eq('id', 1);
 }
 
 interface ProvisionRequestBody {
@@ -285,6 +343,7 @@ export default async function handler(req: any, res: any) {
       : null;
 
   let totalPlayersAdded = 0;
+  const fallbackLogosToPersist: Array<[string, string]> = [];
 
   for (let i = 0; i < body.captains.length; i += 1) {
     const item = body.captains[i];
@@ -372,30 +431,44 @@ export default async function handler(req: any, res: any) {
       ? Math.max(0, startingPurse - prevSpent)
       : startingPurse;
 
-    const { error: profUpsertErr } = await supabaseAdmin.from('profiles').upsert(
-      {
-        id: captainId,
-        email,
-        display_name: captainName,
-        team_name: teamName,
-        team_code: teamCode,
-        team_color: teamColor,
-        username,
-        invite_token: inviteToken,
-        invited_at: new Date().toISOString(),
-        role: existingProf?.role === 'admin' ? 'admin' : existingProf?.role === 'roulette' ? 'roulette' : 'user',
-        approved: true,
-        ...(existingProf ? {} : { profile_completed: false }),
-        total_purse: startingPurse,
-        remaining_purse: resolvedRemainingPurse,
-      },
+    const providedLogo = sanitizeTeamLogoUrl(item.teamLogoUrl);
+    const baseUpsertRow: Record<string, unknown> = {
+      id: captainId,
+      email,
+      display_name: captainName,
+      team_name: teamName,
+      team_code: teamCode,
+      team_color: teamColor,
+      username,
+      invite_token: inviteToken,
+      invited_at: new Date().toISOString(),
+      role: existingProf?.role === 'admin' ? 'admin' : existingProf?.role === 'roulette' ? 'roulette' : 'user',
+      approved: true,
+      ...(existingProf ? {} : { profile_completed: false }),
+      total_purse: startingPurse,
+      remaining_purse: resolvedRemainingPurse,
+    };
+
+    let { error: profUpsertErr } = await supabaseAdmin.from('profiles').upsert(
+      providedLogo ? { ...baseUpsertRow, team_logo_url: providedLogo } : baseUpsertRow,
       { onConflict: 'id' }
     );
+
+    if (profUpsertErr && /team_logo_url/i.test(profUpsertErr.message)) {
+      const retryUpsert = await supabaseAdmin
+        .from('profiles')
+        .upsert(baseUpsertRow, { onConflict: 'id' });
+      profUpsertErr = retryUpsert.error;
+    }
 
     if (profUpsertErr) {
       return res.status(400).json({
         error: `Failed saving profile for ${email}: ${profUpsertErr.message}`,
       });
+    }
+
+    if (providedLogo) {
+      fallbackLogosToPersist.push([captainId, providedLogo]);
     }
 
     // Trigger real direct Invite Email (keeps password intact!)
@@ -522,6 +595,10 @@ export default async function handler(req: any, res: any) {
       emailStatus,
       emailError,
     });
+  }
+
+  if (fallbackLogosToPersist.length > 0) {
+    await persistFallbackTeamLogos(supabaseAdmin, fallbackLogosToPersist);
   }
 
   return res.status(200).json({

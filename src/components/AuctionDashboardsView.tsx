@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { LobbyReadiness, Player, PublicTeamSummary } from '../types/auction';
 import { PlayerAvatar } from './PlayerAvatar';
+import { TeamLogoBadge } from './TeamLogoBadge';
 import { ROLE_META, formatCurrency } from '../utils/formatters';
 
 interface AuctionDashboardsViewProps {
@@ -247,13 +248,13 @@ export const AuctionDashboardsView: React.FC<AuctionDashboardsViewProps> = ({
                   <div className="p-4 border-b border-white/10 bg-slate-950/60">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          data-keep-dark="true"
-                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl font-display text-sm font-extrabold text-white shadow"
-                          style={{ backgroundColor: team.teamColor }}
-                        >
-                          {team.teamCode}
-                        </span>
+                        <TeamLogoBadge
+                          teamCode={team.teamCode}
+                          teamColor={team.teamColor}
+                          teamLogoUrl={team.teamLogoUrl}
+                          teamName={team.teamName}
+                          size="lg"
+                        />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             <h4 className="truncate font-geo text-base font-extrabold text-white">

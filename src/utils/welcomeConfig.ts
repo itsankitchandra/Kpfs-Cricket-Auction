@@ -35,6 +35,7 @@ export interface EventProfile {
   subtitle: string;
   managedBy: string;
   logoUrl?: string;
+  teamLogos?: Record<string, string>;
   welcomeStyle?: WelcomeAnimationStyle;
   welcomeAutoIndex?: number;
   welcomeAutoUpdatedAt?: string | null;
@@ -120,11 +121,23 @@ export function createEventProfile(
       ? raw.welcomeIntensity
       : DEFAULT_WELCOME_INTENSITY;
 
+  const cleanTeamLogos =
+    raw?.teamLogos && typeof raw.teamLogos === 'object' && !Array.isArray(raw.teamLogos)
+      ? Object.fromEntries(
+          Object.entries(raw.teamLogos).filter(
+            ([k, v]) => typeof k === 'string' && typeof v === 'string' && v.trim().length > 0
+          )
+        )
+      : undefined;
+
   return {
     eventName: cleanName || DEFAULT_EVENT_PROFILE.eventName,
     subtitle: cleanSub || DEFAULT_EVENT_PROFILE.subtitle,
     managedBy: cleanOrg || DEFAULT_EVENT_PROFILE.managedBy,
     logoUrl: cleanLogo || undefined,
+    ...(cleanTeamLogos && Object.keys(cleanTeamLogos).length > 0
+      ? { teamLogos: cleanTeamLogos }
+      : {}),
     welcomeStyle,
     welcomeAutoIndex,
     welcomeAutoUpdatedAt: raw?.welcomeAutoUpdatedAt ?? null,

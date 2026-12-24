@@ -70,6 +70,7 @@ export interface Profile {
   teamName: string;
   teamCode: string;
   teamColor: string;
+  teamLogoUrl?: string | null;
   role: UserRole;
   approved: boolean;
   profileCompleted?: boolean;
@@ -277,6 +278,7 @@ export interface PublicTeamSummary {
   teamName: string;
   teamCode: string;
   teamColor: string;
+  teamLogoUrl?: string | null;
   captainName: string;
   totalPurse: number;
   remainingPurse: number;

@@ -2,7 +2,10 @@
 -- Multi-Captain (10+) & Unlimited-Players Scaling, Concurrency & Sync Upgrade
 -- ============================================================================
 
--- 1. Composite & Partial Indexes for Zero-Latency Queries at Scale
+-- 1. Team Logo Column & Composite Indexes for Zero-Latency Queries at Scale
+alter table public.profiles
+  add column if not exists team_logo_url text;
+
 create index if not exists idx_players_sold_user_status
   on public.players (sold_to_user_id)
   where status = 'sold' and sold_to_user_id is not null;
@@ -135,6 +138,7 @@ begin
         'team_name', pr.team_name,
         'team_code', pr.team_code,
         'team_color', pr.team_color,
+        'team_logo_url', pr.team_logo_url,
         'captain_name', pr.display_name,
         'total_purse', pr.total_purse,
         'remaining_purse', pr.remaining_purse,

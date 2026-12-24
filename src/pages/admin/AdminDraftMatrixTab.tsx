@@ -27,6 +27,7 @@ export const AdminDraftMatrixTab: React.FC<AdminDraftMatrixTabProps> = ({
       teamName: u.teamName,
       teamCode: u.teamCode,
       teamColor: u.teamColor,
+      teamLogoUrl: u.teamLogoUrl,
       captainName: u.displayName,
       totalPurse: u.totalPurse,
       remainingPurse: u.remainingPurse,

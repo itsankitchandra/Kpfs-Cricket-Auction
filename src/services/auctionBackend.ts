@@ -80,6 +80,7 @@ export interface ProvisionCaptainInputItem {
   password: string;
   teamName?: string;
   teamColor?: string;
+  teamLogoUrl?: string | null;
   startingPurse?: number;
   playerNames?: string[];
 }
@@ -132,6 +133,7 @@ export interface UpdateCaptainInput {
   teamName: string;
   teamCode?: string;
   teamColor?: string;
+  teamLogoUrl?: string | null;
   totalPurse: number;
   approved: boolean;
 }

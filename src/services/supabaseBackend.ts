@@ -49,6 +49,7 @@ function mapProfile(row: Record<string, unknown>): Profile {
     teamName: String(row.team_name ?? ''),
     teamCode: String(row.team_code ?? 'TEAM'),
     teamColor: String(row.team_color ?? '#0DC0E8'),
+    teamLogoUrl: row.team_logo_url ? String(row.team_logo_url) : undefined,
     role: row.role === 'admin' ? 'admin' : row.role === 'roulette' ? 'roulette' : 'user',
     approved: Boolean(row.approved ?? true),
     profileCompleted: row.profile_completed !== undefined ? Boolean(row.profile_completed) : true,
@@ -550,7 +551,18 @@ class SupabaseBackend implements AuctionBackendAdapter {
       .single();
 
     if (error || !data) return null;
-    return mapProfile(data);
+    const mapped = mapProfile(data);
+    if (!mapped.teamLogoUrl && mapped.role === 'user') {
+      const { data: settingsRow } = await client
+        .from('auction_settings')
+        .select('*')
+        .eq('id', 1)
+        .maybeSingle();
+      const fallback = mapSettings((settingsRow as Record<string, unknown> | null) ?? null)
+        .eventProfile?.teamLogos?.[mapped.id];
+      if (fallback) mapped.teamLogoUrl = fallback;
+    }
+    return mapped;
   }
 
   async signIn(identifier: string, password: string): Promise<Profile> {
@@ -658,12 +670,20 @@ class SupabaseBackend implements AuctionBackendAdapter {
     const stageRow = stateRes.data as Record<string, unknown> | null;
     const stage = mapAdminStage(stageRow);
     const bids = (bidsRes.data ?? []).map((b) => mapBid(b as Record<string, unknown>));
+    const parsedSettings = mapSettings(settingsRes.data as Record<string, unknown> | null);
+    const fallbackLogos = parsedSettings.eventProfile?.teamLogos;
 
     return {
-      settings: mapSettings(settingsRes.data as Record<string, unknown> | null),
+      settings: parsedSettings,
       stage,
       players: this.hydratePlayerRows(playerRows as Record<string, unknown>[]),
-      profiles: (profileRows as Record<string, unknown>[]).map((u) => mapProfile(u)),
+      profiles: (profileRows as Record<string, unknown>[]).map((u) => {
+        const mapped = mapProfile(u);
+        if (!mapped.teamLogoUrl && fallbackLogos?.[mapped.id]) {
+          mapped.teamLogoUrl = fallbackLogos[mapped.id];
+        }
+        return mapped;
+      }),
       bids,
       registrations: this.hydrateRegistrationRows(regRows as Record<string, unknown>[]),
     };
@@ -1413,8 +1433,11 @@ class SupabaseBackend implements AuctionBackendAdapter {
       this.playerPhotoCache.set(mappedActive.id, mappedActive.photoUrl);
     }
 
+    const parsedSettings = mapSettings(settingsRow);
+    const fallbackLogos = parsedSettings.eventProfile?.teamLogos;
+
     return {
-      settings: mapSettings(settingsRow),
+      settings: parsedSettings,
       stage: mapPublicStage(stageRow),
       activePlayer: mappedActive,
       counts: {
@@ -1423,16 +1446,21 @@ class SupabaseBackend implements AuctionBackendAdapter {
         sold: Number(countsObj.sold ?? 0),
         unsold: Number(countsObj.unsold ?? 0),
       },
-      teams: rawTeams.map((t) => ({
-        id: String(t.id),
-        teamName: String(t.team_name ?? ''),
-        teamCode: String(t.team_code ?? ''),
-        teamColor: String(t.team_color ?? '#0DC0E8'),
-        captainName: String(t.captain_name ?? ''),
-        totalPurse: Number(t.total_purse ?? 0),
-        remainingPurse: Number(t.remaining_purse ?? 0),
-        squadCount: Number(t.squad_count ?? 0),
-      })),
+      teams: rawTeams.map((t) => {
+        const id = String(t.id);
+        const directLogo = t.team_logo_url ? String(t.team_logo_url) : undefined;
+        return {
+          id,
+          teamName: String(t.team_name ?? ''),
+          teamCode: String(t.team_code ?? ''),
+          teamColor: String(t.team_color ?? '#0DC0E8'),
+          teamLogoUrl: directLogo || fallbackLogos?.[id],
+          captainName: String(t.captain_name ?? ''),
+          totalPurse: Number(t.total_purse ?? 0),
+          remainingPurse: Number(t.remaining_purse ?? 0),
+          squadCount: Number(t.squad_count ?? 0),
+        };
+      }),
       players: this.hydratePlayerRows(rawPlayers),
     };
   }
